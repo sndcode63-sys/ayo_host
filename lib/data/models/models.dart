@@ -243,14 +243,17 @@ class Vehicle {
   }
 
   factory Vehicle.fromJson(Map<String, dynamic> json) {
-    // Check daily_rate_inr / hourly_rate_inr first (standard INR), else daily_rate / hourly_rate (paise or INR)
+    // Rate parsing: backend stores & returns rates in PAISE (1 INR = 100 paise).
+    // daily_rate_inr / hourly_rate_inr fields (if present) are already in INR → use directly.
+    // daily_rate / hourly_rate fields come as paise from server → divide by 100.
     double rate = 0;
     if (json['daily_rate_inr'] != null && json['daily_rate_inr'] is num) {
       rate = (json['daily_rate_inr'] as num).toDouble();
     } else if (json['daily_rate'] != null) {
       final rawRate = json['daily_rate'];
-      if (rawRate is num) {
-        rate = rawRate > 10000 ? (rawRate / 100.0) : rawRate.toDouble();
+      if (rawRate is num && rawRate > 0) {
+        // Values >500 are paise (₹5+ listings), values <=500 treated as direct INR (legacy)
+        rate = rawRate >= 100 ? (rawRate / 100.0) : rawRate.toDouble();
       }
     } else if (json['dailyRate'] != null) {
       rate = (json['dailyRate'] as num).toDouble();
@@ -261,8 +264,9 @@ class Vehicle {
       hRate = (json['hourly_rate_inr'] as num).toDouble();
     } else if (json['hourly_rate'] != null) {
       final rawHRate = json['hourly_rate'];
-      if (rawHRate is num) {
-        hRate = rawHRate > 1000 ? (rawHRate / 100.0) : rawHRate.toDouble();
+      if (rawHRate is num && rawHRate > 0) {
+        // Values >=100 are paise, <=99 treated as direct INR (legacy)
+        hRate = rawHRate >= 100 ? (rawHRate / 100.0) : rawHRate.toDouble();
       }
     } else if (json['hourlyRate'] != null) {
       hRate = (json['hourlyRate'] as num).toDouble();
@@ -857,6 +861,10 @@ class Trip {
   final String status;
   final String vehicleId;
   final String vehicle;
+  /// The vehicle's actual registration / number plate (e.g. "KA 04 MN 7821").
+  /// Parsed from `registration_number`, `plate`, `vehicle_registration`, or
+  /// `vehicle_plate` in the API response.  Empty string if not provided.
+  final String vehiclePlate;
   final DateTime startTime;
   final DateTime endTime;
   final String splitType;
@@ -870,6 +878,7 @@ class Trip {
     required this.status,
     required this.vehicleId,
     required this.vehicle,
+    this.vehiclePlate = '',
     required this.startTime,
     required this.endTime,
     required this.splitType,
@@ -879,19 +888,37 @@ class Trip {
     required this.customer,
   });
 
-  factory Trip.fromJson(Map<String, dynamic> json) => Trip(
-        id: json['id'] ?? '',
-        status: json['status'] ?? '',
-        vehicleId: json['vehicle_id'] ?? json['vehicleId'] ?? '',
-        vehicle: json['vehicle']?.toString() ?? json['vehicle_name']?.toString() ?? '',
-        startTime: DateTime.tryParse(json['start_time'] ?? '') ?? DateTime.now(),
-        endTime: DateTime.tryParse(json['end_time'] ?? '') ?? DateTime.now().add(const Duration(days: 1)),
-        splitType: json['split_type'] ?? '',
-        rentPaise: json['rent_paise'] ?? 0,
-        onlinePaidPaise: json['online_paid_paise'] ?? 0,
-        cashDuePaise: json['cash_due_paise'] ?? 0,
-        customer: Customer.fromJson(json['customer'] ?? {}),
-      );
+  factory Trip.fromJson(Map<String, dynamic> json) {
+    // Try every key the backend might use for the plate number.
+    final rawPlate = (json['registration_number'] ??
+            json['plate'] ??
+            json['vehicle_registration'] ??
+            json['vehicle_plate'] ??
+            json['reg_number'] ??
+            // Nested vehicle object (some API shapes)
+            (json['vehicle'] is Map ? (json['vehicle'] as Map)['registration_number'] : null) ??
+            '')
+        .toString()
+        .trim();
+
+    return Trip(
+      id: json['id'] ?? '',
+      status: json['status'] ?? '',
+      vehicleId: json['vehicle_id'] ?? json['vehicleId'] ?? '',
+      vehicle: (json['vehicle'] is String ? json['vehicle'] : null)?.toString() ??
+          json['vehicle_name']?.toString() ??
+          '',
+      vehiclePlate: rawPlate,
+      startTime: DateTime.tryParse(json['start_time'] ?? '') ?? DateTime.now(),
+      endTime: DateTime.tryParse(json['end_time'] ?? '') ??
+          DateTime.now().add(const Duration(days: 1)),
+      splitType: json['split_type'] ?? '',
+      rentPaise: json['rent_paise'] ?? 0,
+      onlinePaidPaise: json['online_paid_paise'] ?? 0,
+      cashDuePaise: json['cash_due_paise'] ?? 0,
+      customer: Customer.fromJson(json['customer'] ?? {}),
+    );
+  }
 }
 
 class Customer {

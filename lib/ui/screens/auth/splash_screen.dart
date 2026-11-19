@@ -161,6 +161,17 @@ class _SplashScreenState extends State<SplashScreen>
 
     Widget targetWidget;
     if (route == MainShell.route) {
+      final auth = context.read<AuthController>();
+      context.read<DashboardController>().seedInitialFromAuth(
+        user: auth.user,
+        hostProfile: auth.host,
+        onboarding: auth.onboardingStatus,
+      );
+      context.read<DashboardController>().load(silent: true);
+      if (auth.host != null) {
+        context.read<ProfileController>().seedInitial(auth.host);
+        context.read<ProfileController>().load(silent: true);
+      }
       targetWidget = const MainShell();
     } else if (route == HostProfileSetupScreen.route) {
       targetWidget = const HostProfileSetupScreen();

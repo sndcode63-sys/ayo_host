@@ -155,13 +155,18 @@ class DashboardScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 70),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).padding.bottom + 88,
+          right: 4,
+        ),
         child: ScaleOnPress(
           onTap: () {
             context.read<OnboardingController>().resetVehicleDraft();
             Navigator.pushNamed(context, VehicleDetailsScreen.route);
           },
           child: FloatingActionButton(
+            heroTag: 'dashboard_add_vehicle_fab',
+            elevation: 6,
             onPressed: () {
               context.read<OnboardingController>().resetVehicleDraft();
               Navigator.pushNamed(context, VehicleDetailsScreen.route);
@@ -172,7 +177,7 @@ class DashboardScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: dash.stats == null
+      body: (dash.stats == null && dash.loading)
           ? const DashboardShimmer()
           : RefreshIndicator(
               color: const Color(0xFFFE001A),
@@ -258,6 +263,7 @@ class DashboardScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                       ],
+                      SizedBox(height: MediaQuery.of(context).padding.bottom + 120),
                       ],
                     ),
                   ),

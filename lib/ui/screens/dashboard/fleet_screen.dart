@@ -146,7 +146,7 @@ class _FleetScreenState extends State<FleetScreen> {
                             ),
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 90),
+                            padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(context).padding.bottom + 120),
                             itemCount: filteredVehicles.length,
                             separatorBuilder: (context, index) =>
                                 const SizedBox(height: 12),

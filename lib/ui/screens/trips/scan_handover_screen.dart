@@ -814,7 +814,7 @@ class _ScanHandoverScreenState extends State<ScanHandoverScreen>
   Widget _buildSuccessCelebrationView(BuildContext context) {
     final trip = widget.targetTrip;
     final vehicleTitle = trip?.vehicle.isNotEmpty == true ? trip!.vehicle : 'Vehicle Handover';
-    final plate = trip?.vehicleId.isNotEmpty == true ? trip!.vehicleId : '';
+    final plate = trip?.vehiclePlate.isNotEmpty == true ? trip!.vehiclePlate : '';
 
     return Scaffold(
       backgroundColor: Colors.white,

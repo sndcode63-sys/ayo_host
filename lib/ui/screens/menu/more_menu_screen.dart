@@ -182,7 +182,7 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
 
     return SafeArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        padding: EdgeInsets.fromLTRB(18, 12, 18, MediaQuery.of(context).padding.bottom + 120),
         children: [
           Row(
             children: [

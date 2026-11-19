@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/services/toast_service.dart';
@@ -11,6 +10,7 @@ import '../../widgets/cards.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/listing_fee_banner.dart';
+import '../../widgets/pickup_location_picker_card.dart';
 import '../dashboard/main_shell.dart';
 import 'vehicle_photos_screen.dart';
 
@@ -51,34 +51,13 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     _pincodeController = TextEditingController(text: ob.pincode);
     _weekendController = TextEditingController(text: ob.weekendRate > 0 ? ob.weekendRate.toInt().toString() : '');
     _mileageController = TextEditingController(text: ob.mileage);
-
-    // Auto-fetch pickup location as soon as the screen opens (only if nothing typed yet).
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final c = context.read<OnboardingController>();
-      if (c.pickupAddress.trim().isEmpty && c.pincode.trim().isEmpty) {
-        final ok = await c.autoFetchCurrentLocation(silent: true);
-        if (ok && mounted) _syncLocationFields();
-      }
-    });
   }
 
   void _syncLocationFields() {
     final c = context.read<OnboardingController>();
     _addressController.text = c.pickupAddress;
     _pincodeController.text = c.pincode;
-  }
-
-  Future<void> _fetchFromPincode(String pin) async {
-    final c = context.read<OnboardingController>();
-    final ok = await c.fetchAddressFromPincode(pin);
-    if (ok && mounted) _syncLocationFields();
-  }
-
-  Future<void> _useCurrentLocation() async {
-    final c = context.read<OnboardingController>();
-    final ok = await c.autoFetchCurrentLocation();
-    if (ok && mounted) _syncLocationFields();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -369,12 +348,77 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     label: 'Fuel Type',
                     value: ob.fuelType,
                     hint: 'Petrol',
-                    items: const ['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid'],
+                    items: ob.vehicleType == 'BIKE'
+                        ? const ['Petrol', 'Electric']
+                        : const ['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid'],
                     onChanged: (v) => ob.fuelType = v ?? 'Petrol',
                   ),
                 ),
               ],
             ),
+            if (ob.vehicleType == 'BIKE') ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1C28),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.two_wheeler_rounded, size: 16, color: AppColors.primary),
+                        SizedBox(width: 8),
+                        Text('Bike Inclusions & Safety', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppDropdownField(
+                            label: 'Helmets Included',
+                            value: '${ob.helmetCount} Helmet${ob.helmetCount == 1 ? '' : 's'}',
+                            hint: '1 Helmet',
+                            items: const ['0 Helmets', '1 Helmet', '2 Helmets'],
+                            onChanged: (v) {
+                              final count = v?.startsWith('2') == true ? 2 : (v?.startsWith('1') == true ? 1 : 0);
+                              ob.helmetCount = count;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Mobile Mount', style: TextStyle(color: Colors.white, fontSize: 11.5)),
+                            value: ob.hasMobileHolder,
+                            activeColor: AppColors.primary,
+                            onChanged: (v) => setState(() => ob.hasMobileHolder = v ?? false),
+                          ),
+                        ),
+                        Expanded(
+                          child: CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('USB Charger', style: TextStyle(color: Colors.white, fontSize: 11.5)),
+                            value: ob.hasUsbCharger,
+                            activeColor: AppColors.primary,
+                            onChanged: (v) => setState(() => ob.hasUsbCharger = v ?? false),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Row(
               children: [
@@ -427,71 +471,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               ],
             ),
             const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('PICKUP LOCATION', style: AppText.fieldLabel),
-                GestureDetector(
-                  onTap: ob.locationLoading ? null : _useCurrentLocation,
-                  child: Row(
-                    children: [
-                      if (ob.locationLoading)
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      else
-                        const Icon(Icons.my_location_rounded, size: 14, color: AppColors.primary),
-                      const SizedBox(width: 4),
-                      Text(
-                        ob.locationLoading ? 'Detecting...' : 'Use current location',
-                        style: AppText.captionCaps.copyWith(
-                          color: AppColors.primary,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            AppTextField(
-              label: 'Pincode',
-              hint: 'e.g. 560038',
-              controller: _pincodeController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              prefix: const Icon(Icons.pin_drop_outlined, size: 17, color: AppColors.primary),
-              suffix: ob.pincodeLoading
-                  ? const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : null,
-              helper: 'Enter 6 digits — address is fetched automatically',
-              onChanged: (v) {
-                ob.pincode = v;
-                if (v.length == 6) _fetchFromPincode(v);
-              },
-            ),
-            const SizedBox(height: 14),
-            AppTextField(
-              label: 'Pickup Address',
-              hint: 'e.g. Building number, street, locality, city, state',
-              controller: _addressController,
-              maxLines: 3,
-              prefix: const Icon(Icons.location_on_outlined, size: 17, color: AppColors.primary),
-              helper: 'Auto-detected from your location · you can edit it manually',
-              onChanged: (v) => ob.pickupAddress = v,
-            ),
+            // 4-Option Location Picker (Google Maps, GPS, PIN, Manual)
+            PickupLocationPickerCard(onLocationChanged: _syncLocationFields),
             const SizedBox(height: 18),
             SectionHeader(
               title: 'Pricing & Earnings',

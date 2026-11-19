@@ -172,8 +172,12 @@ class ListingPreviewCard extends StatelessWidget {
   List<PhotoSource> _photos() {
     final list = <PhotoSource>[
       PhotoSource(url: ob.frontPhotoUrl, localPath: ob.frontPhotoLocalPath),
-      PhotoSource(url: ob.interiorPhotoUrl, localPath: ob.interiorPhotoLocalPath),
       PhotoSource(url: ob.rearPhotoUrl, localPath: ob.rearPhotoLocalPath),
+      PhotoSource(url: ob.frontLeftPhotoUrl, localPath: ob.frontLeftPhotoLocalPath),
+      PhotoSource(url: ob.rearRightPhotoUrl, localPath: ob.rearRightPhotoLocalPath),
+      PhotoSource(url: ob.interiorPhotoUrl, localPath: ob.interiorPhotoLocalPath),
+      if (!ob.isBike)
+        PhotoSource(url: ob.interiorRearPhotoUrl, localPath: ob.interiorRearPhotoLocalPath),
     ];
     final n = ob.additionalPhotoUrls.length > ob.additionalPhotoLocalPaths.length
         ? ob.additionalPhotoUrls.length
@@ -248,11 +252,15 @@ class ListingPreviewCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     chip(Icons.calendar_today_outlined, ob.year),
-                    chip(Icons.directions_car_outlined, ob.bodyType),
+                    chip(ob.isBike ? Icons.two_wheeler_outlined : Icons.directions_car_outlined, ob.bodyType),
                     chip(Icons.settings_outlined, ob.transmission),
                     chip(Icons.local_gas_station_outlined, ob.fuelType),
                     chip(Icons.event_seat_outlined, '${ob.seatingCapacity} seats'),
                     chip(Icons.swap_calls_rounded, ob.drivetrain),
+                    if (ob.isBike && ob.helmetCount > 0)
+                      chip(Icons.sports_motorsports_outlined, '${ob.helmetCount} helmet${ob.helmetCount == 1 ? '' : 's'}'),
+                    if (ob.isBike && ob.hasMobileHolder)
+                      chip(Icons.phone_android_rounded, 'Mobile Mount'),
                     if (ob.mileage.trim().isNotEmpty) chip(Icons.speed_rounded, ob.mileage.trim()),
                   ],
                 ),
@@ -273,7 +281,7 @@ class ListingPreviewCard extends StatelessWidget {
                     value: '₹${ob.effectiveHourlyRate.toInt()} / hr (min 6 hrs)',
                   ),
                 _PreviewRow(label: 'Host Delivery', value: ob.hostDelivery ? 'Available' : 'Not offered'),
-                _PreviewRow(label: 'Photos', value: '${photos.length} uploaded · ${ob.mandatoryPhotosCount} / 3 mandatory'),
+                _PreviewRow(label: 'Photos', value: '${photos.length} uploaded · ${ob.mandatoryPhotosCount} / ${ob.targetMandatoryPhotosCount} mandatory'),
                 _PreviewRow(label: 'Documents', value: '${ob.uploadedDocUrls.length} / 4 uploaded'),
               ],
             ),

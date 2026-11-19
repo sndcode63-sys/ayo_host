@@ -10,6 +10,7 @@ class AppToast {
 
   static OverlayEntry? _activeOverlayEntry;
   static Timer? _dismissTimer;
+  static final _ValueNotifier<double> _opacity = _ValueNotifier(1.0);
 
   static void show(
     String message, {
@@ -98,8 +99,20 @@ class AppToast {
       _activeOverlayEntry!.remove();
     }
     _activeOverlayEntry = null;
+    _opacity.value = 1.0;
 
     late OverlayEntry entry;
+
+    void dismiss() {
+      _dismissTimer?.cancel();
+      // Fade out over 300ms, then remove
+      _opacity.value = 0.0;
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (entry.mounted) entry.remove();
+        if (_activeOverlayEntry == entry) _activeOverlayEntry = null;
+      });
+    }
+
     entry = OverlayEntry(
       builder: (context) {
         final mediaQuery = MediaQuery.of(context);
@@ -113,29 +126,25 @@ class AppToast {
           bottom: effectiveBottom,
           child: Material(
             color: Colors.transparent,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.0, end: 1.0),
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeOutCubic,
-              builder: (context, value, child) {
-                return Opacity(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _opacity,
+              builder: (context, opacity, child) => TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.0, end: opacity),
+                duration: opacity == 0.0
+                    ? const Duration(milliseconds: 300) // fade out
+                    : const Duration(milliseconds: 250), // fade in
+                curve: opacity == 0.0 ? Curves.easeIn : Curves.easeOutCubic,
+                builder: (context, value, child) => Opacity(
                   opacity: value,
                   child: Transform.translate(
                     offset: Offset(0, (1.0 - value) * 16),
                     child: child,
                   ),
-                );
-              },
+                ),
+                child: child,
+              ),
               child: GestureDetector(
-                onTap: () {
-                  _dismissTimer?.cancel();
-                  if (entry.mounted) {
-                    entry.remove();
-                  }
-                  if (_activeOverlayEntry == entry) {
-                    _activeOverlayEntry = null;
-                  }
-                },
+                onTap: dismiss,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   decoration: BoxDecoration(
@@ -178,14 +187,8 @@ class AppToast {
     _activeOverlayEntry = entry;
     overlay.insert(entry);
 
-    _dismissTimer = Timer(duration, () {
-      if (entry.mounted) {
-        entry.remove();
-      }
-      if (_activeOverlayEntry == entry) {
-        _activeOverlayEntry = null;
-      }
-    });
+    // Auto-dismiss with fade-out after duration
+    _dismissTimer = Timer(duration, dismiss);
   }
 
   static void showSuccess(String message) {
@@ -203,6 +206,11 @@ class AppToast {
   static void showWarning(String message) {
     show(message, type: ToastType.warning);
   }
+}
+
+/// Lightweight ValueNotifier alias used internally to trigger fade-out rebuild.
+class _ValueNotifier<T> extends ValueNotifier<T> {
+  _ValueNotifier(super.value);
 }
 
 enum ToastType {

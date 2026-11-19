@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../data/services/trips_service.dart';
 import '../../../state/controllers.dart';
+import '../../widgets/number_plate_badge.dart';
 import '../notifications/notifications_screen.dart';
 import 'scan_handover_screen.dart';
 
@@ -269,6 +270,7 @@ class _TripCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final vehicleTitle = trip.vehicle.isNotEmpty ? trip.vehicle : 'Vehicle Listed';
+    final vehiclePlate = trip.vehiclePlate;
     final customerName = trip.customer.name.isNotEmpty ? trip.customer.name : 'Customer';
     final customerPhone = trip.customer.phone.isNotEmpty ? trip.customer.phone : '+91 Verified Guest';
     final timeFormatted = DateFormat('hh:mm a • Today').format(trip.startTime);
@@ -320,6 +322,13 @@ class _TripCard extends StatelessWidget {
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (vehiclePlate.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      AyoNumberPlateBadge(
+                        plate: vehiclePlate,
+                        compact: true,
+                      ),
+                    ],
                   ],
                 ),
               ),

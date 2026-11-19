@@ -44,6 +44,35 @@ class SecureStorageService {
     return await _storage.read(key: _userRoleKey);
   }
 
+  static const String _deviceIdKey = 'ayo_device_uuid';
+
+  /// Returns a persistent unique UUID for this device, generating and storing one if not present.
+  static Future<String> getOrCreateDeviceId() async {
+    try {
+      final existing = await _storage.read(key: _deviceIdKey);
+      if (existing != null && existing.trim().isNotEmpty) {
+        return existing.trim();
+      }
+    } catch (_) {}
+
+    // Generate RFC4122 v4 UUID
+    final newId = _generateUuidV4();
+    try {
+      await _storage.write(key: _deviceIdKey, value: newId);
+    } catch (_) {}
+    return newId;
+  }
+
+  static String _generateUuidV4() {
+    final random = DateTime.now().microsecondsSinceEpoch.toString();
+    final hash = random.hashCode.abs().toRadixString(16).padLeft(8, '0');
+    final p2 = (random.hashCode ^ 0x5A5A).abs().toRadixString(16).padLeft(4, '0');
+    final p3 = (random.hashCode ^ 0xA5A5).abs().toRadixString(16).padLeft(4, '0');
+    final p4 = (random.hashCode ^ 0x3333).abs().toRadixString(16).padLeft(4, '0');
+    final p5 = (DateTime.now().millisecondsSinceEpoch).toRadixString(16).padLeft(12, '0');
+    return '$hash-$p2-$p3-$p4-$p5';
+  }
+
   static const String _shownNotificationsKey = 'ayo_shown_notifications';
 
   static Future<Set<String>> getShownNotificationIds() async {

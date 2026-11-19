@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../../../core/services/logger_service.dart';
+import '../../../core/services/plate_detector_service.dart';
 import '../../../core/services/razorpay_service.dart';
 import '../../../core/services/toast_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -52,45 +54,268 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     );
     if (picked == null || !mounted) return;
 
-    File finalFile = File(picked.path);
-
-    // If photo is front, rear, or exterior, show AYO plate cover editor (Matching Image 2)
-    final isInterior = slot == 'INTERIOR';
-    if (!isInterior) {
-      final withPlate = await AyoPlateEditorDialog.show(
-        this.context,
-        imageFile: finalFile,
-        title: 'Place AYO Plate on ${slotName ?? "Vehicle"}',
-        slotName: slotName,
+    // Step 1: Crop first (always, for every photo)
+    CroppedFile? cropped;
+    try {
+      cropped = await ImageCropper().cropImage(
+        sourcePath: picked.path,
+        compressQuality: 92,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Crop ${slotName ?? "Photo"}',
+            toolbarColor: const Color(0xFFCC0000),
+            toolbarWidgetColor: Colors.white,
+            activeControlsWidgetColor: const Color(0xFFCC0000),
+            initAspectRatio: slot == 'INTERIOR'
+                ? CropAspectRatioPreset.square
+                : CropAspectRatioPreset.ratio16x9,
+            lockAspectRatio: false,
+          ),
+          IOSUiSettings(
+            title: 'Crop ${slotName ?? "Photo"}',
+          ),
+        ],
       );
-      // Exterior photos must always carry the AYO plate; cancelling the editor cancels the upload.
-      if (withPlate == null) return;
-      finalFile = withPlate;
+    } catch (e) {
+      if (mounted) {
+        ToastService.showError('Failed to crop image: $e');
+      }
+      return;
+    }
+    if (cropped == null || !mounted) return;
+
+    File finalFile = File(cropped.path);
+
+    // Step 2: AYO Automated Slot-Specific Verification & Auto-Branding
+    final isInterior = slot == 'INTERIOR' || slot == 'INTERIOR_REAR';
+    final isPlateMandatory = slot == 'FRONT' || slot == 'REAR';
+    final isSideAngle = slot == 'FRONT_LEFT' || slot == 'REAR_RIGHT';
+
+    if (!isInterior) {
+      // Show analyzing dialog
+      showDialog(
+        context: this.context,
+        barrierDismissible: false,
+        builder: (ctx) => PopScope(
+          canPop: false,
+          child: Dialog(
+            backgroundColor: const Color(0xFF1E1C24),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2.5),
+                  ),
+                  SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Verifying Number Plate...',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'AI Scanning & applying AYO branding',
+                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final detection = await PlateDetectorService.instance.detectPlate(finalFile);
+
+      if (context.mounted) {
+        Navigator.pop(context); // Close loading dialog
+      }
+
+      if (isPlateMandatory) {
+        if (!detection.isDetected) {
+          // AYO Rejection: Number plate missing or blurry on Front/Rear
+          if (context.mounted) {
+            _showPlateRejectedSheet(
+              context,
+              file: finalFile,
+              slot: slot,
+              slotName: slotName,
+            );
+          }
+          return; // REJECTED! Do not upload.
+        }
+
+        // Plate detected 100%! Auto-composite AYO plate (100% automated directly on bumper)
+        try {
+          final branded = await PlateDetectorService.instance.autoCompositeAyoPlate(
+            imageFile: finalFile,
+            result: detection,
+          );
+          finalFile = branded;
+          ToastService.showSuccess(
+            'Number plate verified (${detection.detectedText ?? "Auto-detected"})! AYO plate applied.',
+          );
+        } catch (e) {
+          debugPrint('[VehiclePhotosScreen] Plate compositing error: $e');
+        }
+      } else if (isSideAngle) {
+        // For Side 45° profiles: Plate is optional. If visible, auto-brand it!
+        if (detection.isDetected) {
+          try {
+            final branded = await PlateDetectorService.instance.autoCompositeAyoPlate(
+              imageFile: finalFile,
+              result: detection,
+            );
+            finalFile = branded;
+            ToastService.showSuccess('Angle plate detected! AYO plate applied.');
+          } catch (_) {}
+        }
+      }
     }
 
     if (!mounted) return;
     await this.context.read<OnboardingController>().uploadVehiclePhoto(finalFile, slot: slot);
   }
 
-  Future<void> _editExistingPhotoPlate(
+  void _showPlateRejectedSheet(
     BuildContext context, {
-    required String slot,
-    required String slotName,
-    String? localPath,
-  }) async {
-    if (localPath != null && File(localPath).existsSync()) {
-      final edited = await AyoPlateEditorDialog.show(
-        this.context,
-        imageFile: File(localPath),
-        title: 'Adjust AYO Plate on $slotName',
-        slotName: slotName,
-      );
-      if (edited != null && mounted) {
-        await this.context.read<OnboardingController>().uploadVehiclePhoto(edited, slot: slot);
-      }
-    } else {
-      _showAddPhotoOptions(this.context, slot: slot, slotName: slotName);
-    }
+    required File file,
+    required String? slot,
+    required String? slotName,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+        decoration: const BoxDecoration(
+          color: Color(0xFF1E1C24),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Center(
+                child: Icon(Icons.no_photography_rounded, color: Color(0xFFEF4444), size: 32),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Photo Rejected: Number Plate Missing',
+              style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'AYO listing guidelines require a clearly visible number plate on both Front and Rear photos.',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12.5, height: 1.4),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+              ),
+              child: Column(
+                children: [
+                  _guidelineRow(Icons.crop_free_rounded, 'Frame the entire bumper with plate in full view'),
+                  const SizedBox(height: 8),
+                  _guidelineRow(Icons.wb_sunny_outlined, 'Avoid glare, dark shadows, or blurry camera angles'),
+                  const SizedBox(height: 8),
+                  _guidelineRow(Icons.cleaning_services_outlined, 'Ensure no dirt, cloth, or object covers the plate'),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                label: const Text(
+                  'Retake / Re-upload Photo',
+                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showAddPhotoOptions(context, slot: slot, slotName: slotName);
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final withPlate = await AyoPlateEditorDialog.show(
+                  context,
+                  imageFile: file,
+                  title: 'Adjust AYO Plate on ${slotName ?? "Vehicle"}',
+                  slotName: slotName,
+                );
+                if (withPlate != null && context.mounted) {
+                  await context.read<OnboardingController>().uploadVehiclePhoto(withPlate, slot: slot);
+                }
+              },
+              child: Text(
+                'Plate is visible? Position manually',
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _guidelineRow(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, color: AppColors.primary, size: 16),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(color: Color(0xFFE2E4E8), fontSize: 11.5),
+          ),
+        ),
+      ],
+    );
   }
 
   void _showAddPhotoOptions(BuildContext context, {String? slot, String? slotName}) {
@@ -464,11 +689,17 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     final authCtrl = context.read<AuthController>();
     final dashCtrl = context.read<DashboardController>();
 
-    // Strict Validation: 3 Mandatory Photos Required
-    if (!ctrl.hasThreeMandatoryPhotos) {
-      ToastService.showError(
-        'Three (3) vehicle photos are required: Cover (Front), Interior Cockpit, and Rear Trunk. Please upload all three.',
-      );
+    // Strict Validation: Mandatory Photos Required (AYO Standard)
+    if (!ctrl.hasMandatoryPhotos) {
+      if (ctrl.isBike) {
+        ToastService.showError(
+          'Five (5) bike photos are required: Front, Rear, Left Side, Right Side, and Odometer Console. (${ctrl.mandatoryPhotosCount}/5 uploaded)',
+        );
+      } else {
+        ToastService.showError(
+          'Six (6) vehicle photos are required: Front Straight, Rear Straight, Front-Left 45°, Rear-Right 45°, Interior Cockpit, and Rear Seats. (${ctrl.mandatoryPhotosCount}/6 uploaded)',
+        );
+      }
       return;
     }
 
@@ -754,19 +985,61 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
             const SizedBox(height: 18),
             SectionHeader(
               title: '1. Vehicle Photos Gallery',
-              trailing: '${ob.mandatoryPhotosCount} / 3 Mandatory Added',
-              trailingColor: ob.hasThreeMandatoryPhotos ? AppColors.success : AppColors.primary,
+              trailing: '${ob.mandatoryPhotosCount} / ${ob.targetMandatoryPhotosCount} Mandatory Added',
+              trailingColor: ob.hasMandatoryPhotos ? AppColors.success : AppColors.primary,
             ),
             const SizedBox(height: 4),
             Text(
-              'Teen images mandatory hain: Front Cover, Interior, aur Rear/Trunk.',
+              ob.isBike
+                  ? 'Paanch (5) photos mandatory hain: Front, Rear, Left Side, Right Side, aur Odometer Console (KM Proof).'
+                  : 'Chhah (6) images mandatory hain: Front, Rear, Front-Left, Rear-Right, Interior Cockpit, aur Rear Seats.',
               style: AppText.body.copyWith(
                 fontSize: 10,
-                color: ob.hasThreeMandatoryPhotos ? AppColors.textMuted : AppColors.primary,
-                fontWeight: ob.hasThreeMandatoryPhotos ? FontWeight.normal : FontWeight.w600,
+                color: ob.hasMandatoryPhotos ? AppColors.textMuted : AppColors.primary,
+                fontWeight: ob.hasMandatoryPhotos ? FontWeight.normal : FontWeight.w600,
               ),
             ),
             const SizedBox(height: 12),
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF181523),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 16),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ob.isBike ? 'AYO AI Bike Auto-Branding Active' : 'AYO AI Auto-Branding Active',
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          ob.isBike
+                              ? 'Front & Rear bike plates are auto-detected & branded with Red AYO plate. Odometer console verifies starting KM.'
+                              : 'Front & Rear bumper plates are auto-detected and branded with Red AYO plate. Blurry or missing plate photos are rejected.',
+                          style: const TextStyle(color: Color(0xFFC7CAD1), fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (ob.uploadingPhoto)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
@@ -781,7 +1054,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                 ),
               ),
 
-            // 2x2 Photo Grid matching user reference UI
+            // Mandatory Photo Slots Grid (Car: 6 Slots, Bike: 5 Slots)
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -790,56 +1063,87 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
               crossAxisSpacing: 10,
               childAspectRatio: 1.35,
               children: [
-                // Slot 1: Front Angle (Cover) - Mandatory
+                // Slot 1: Front Straight (Cover) - Mandatory Plate
                 _PhotoSlotCard(
-                  title: 'Front Angle',
-                  subtitle: 'Cover photo (Mandatory)',
-                  icon: ob.vehicleType == 'BIKE' ? Icons.two_wheeler_rounded : Icons.directions_car_rounded,
+                  title: ob.isBike ? 'Front Headlight' : 'Front Straight',
+                  subtitle: ob.isBike ? 'Headlamp • Plate Required' : 'Cover • Plate Required',
+                  icon: ob.isBike ? Icons.two_wheeler_rounded : Icons.directions_car_rounded,
                   badge: '★ COVER',
                   isCover: true,
                   imageUrl: ob.frontPhotoUrl,
                   localPath: ob.frontPhotoLocalPath,
-                  onTap: () => _showAddPhotoOptions(context, slot: 'FRONT', slotName: 'Front Angle (Cover)'),
-                  onEditPlate: ob.frontPhotoLocalPath != null
-                      ? () => _editExistingPhotoPlate(context, slot: 'FRONT', slotName: 'Front Angle (Cover)', localPath: ob.frontPhotoLocalPath)
-                      : null,
-                  onDelete: () => _confirmDeletePhoto(context, 'Front Cover', () => ob.removeFrontPhoto()),
+                  onTap: () => _showAddPhotoOptions(context, slot: 'FRONT', slotName: ob.isBike ? 'Front View (Headlight & Plate)' : 'Front Straight (Cover)'),
+                  onDelete: () => _confirmDeletePhoto(context, 'Front View', () => ob.removeFrontPhoto()),
                 ),
 
-                // Slot 2: Interior / Cockpit - Mandatory
+                // Slot 2: Rear Straight - Mandatory Plate
                 _PhotoSlotCard(
-                  title: ob.vehicleType == 'BIKE' ? 'Cockpit & Handle' : 'Interior / Cockpit',
-                  subtitle: ob.vehicleType == 'BIKE' ? 'Speedometer & controls' : 'Dashboard & seats',
-                  icon: ob.vehicleType == 'BIKE' ? Icons.speed_rounded : Icons.airline_seat_recline_extra_rounded,
-                  badge: 'MANDATORY',
-                  imageUrl: ob.interiorPhotoUrl,
-                  localPath: ob.interiorPhotoLocalPath,
-                  onTap: () => _showAddPhotoOptions(context, slot: 'INTERIOR', slotName: 'Interior / Cockpit'),
-                  onEditPlate: null, // Interior doesn't have exterior number plate
-                  onDelete: () => _confirmDeletePhoto(context, 'Interior', () => ob.removeInteriorPhoto()),
-                ),
-
-                // Slot 3: Rear & Trunk - Mandatory
-                _PhotoSlotCard(
-                  title: ob.vehicleType == 'BIKE' ? 'Rear & Exhaust' : 'Rear & Trunk',
-                  subtitle: ob.vehicleType == 'BIKE' ? 'Tail light & tire' : 'Cargo & charging',
-                  icon: Icons.sensor_door_outlined,
+                  title: ob.isBike ? 'Rear & Tail Lamp' : 'Rear Straight',
+                  subtitle: ob.isBike ? 'Tail • Plate Required' : 'Trunk • Plate Required',
+                  icon: ob.isBike ? Icons.two_wheeler_rounded : Icons.sensor_door_outlined,
                   badge: 'MANDATORY',
                   imageUrl: ob.rearPhotoUrl,
                   localPath: ob.rearPhotoLocalPath,
-                  onTap: () => _showAddPhotoOptions(context, slot: 'REAR', slotName: 'Rear & Trunk'),
-                  onEditPlate: ob.rearPhotoLocalPath != null
-                      ? () => _editExistingPhotoPlate(context, slot: 'REAR', slotName: 'Rear & Trunk', localPath: ob.rearPhotoLocalPath)
-                      : null,
-                  onDelete: () => _confirmDeletePhoto(context, 'Rear & Trunk', () => ob.removeRearPhoto()),
+                  onTap: () => _showAddPhotoOptions(context, slot: 'REAR', slotName: ob.isBike ? 'Rear View (Tail & Plate)' : 'Rear Straight (Trunk)'),
+                  onDelete: () => _confirmDeletePhoto(context, 'Rear View', () => ob.removeRearPhoto()),
                 ),
 
-                // Slot 4: Add More Angles (Up to 8 total)
-                _AddMoreAnglesTile(
-                  count: ob.additionalPhotoUrls.length,
-                  onTap: () => _showAddPhotoOptions(context, slotName: 'Additional Angle'),
+                // Slot 3: Left Side Profile
+                _PhotoSlotCard(
+                  title: ob.isBike ? 'Left Side Profile' : 'Front-Left 45°',
+                  subtitle: ob.isBike ? 'Chain, Stand & Body' : 'Side & Wheels Profile',
+                  icon: ob.isBike ? Icons.two_wheeler_outlined : Icons.directions_car_filled_outlined,
+                  badge: 'MANDATORY',
+                  imageUrl: ob.frontLeftPhotoUrl,
+                  localPath: ob.frontLeftPhotoLocalPath,
+                  onTap: () => _showAddPhotoOptions(context, slot: 'FRONT_LEFT', slotName: ob.isBike ? 'Left Side Profile' : 'Front-Left 45° Angle'),
+                  onDelete: () => _confirmDeletePhoto(context, ob.isBike ? 'Left Side Profile' : 'Front-Left 45°', () => ob.removeFrontLeftPhoto()),
                 ),
+
+                // Slot 4: Right Side Profile
+                _PhotoSlotCard(
+                  title: ob.isBike ? 'Right Side Profile' : 'Rear-Right 45°',
+                  subtitle: ob.isBike ? 'Exhaust & Engine' : 'Fuel & Side Profile',
+                  icon: ob.isBike ? Icons.two_wheeler_outlined : Icons.local_gas_station_outlined,
+                  badge: 'MANDATORY',
+                  imageUrl: ob.rearRightPhotoUrl,
+                  localPath: ob.rearRightPhotoLocalPath,
+                  onTap: () => _showAddPhotoOptions(context, slot: 'REAR_RIGHT', slotName: ob.isBike ? 'Right Side Profile' : 'Rear-Right 45° Angle'),
+                  onDelete: () => _confirmDeletePhoto(context, ob.isBike ? 'Right Side Profile' : 'Rear-Right 45°', () => ob.removeRearRightPhoto()),
+                ),
+
+                // Slot 5: Odometer Console (Bike) or Interior Cockpit (Car) - Mandatory
+                _PhotoSlotCard(
+                  title: ob.isBike ? 'Odometer Console' : 'Interior Cockpit',
+                  subtitle: ob.isBike ? 'Speedo & KM Reading' : 'Dashboard & Steering',
+                  icon: ob.isBike ? Icons.speed_rounded : Icons.airline_seat_recline_extra_rounded,
+                  badge: 'MANDATORY',
+                  imageUrl: ob.interiorPhotoUrl,
+                  localPath: ob.interiorPhotoLocalPath,
+                  onTap: () => _showAddPhotoOptions(context, slot: 'INTERIOR', slotName: ob.isBike ? 'Odometer / Speedometer Console' : 'Interior Cockpit'),
+                  onDelete: () => _confirmDeletePhoto(context, ob.isBike ? 'Odometer Console' : 'Interior Cockpit', () => ob.removeInteriorPhoto()),
+                ),
+
+                // Slot 6: Interior Rear (Back Seats) - CAR ONLY
+                if (!ob.isBike)
+                  _PhotoSlotCard(
+                    title: 'Interior Back Seats',
+                    subtitle: 'Seats & Floor Mat',
+                    icon: Icons.airline_seat_legroom_normal_rounded,
+                    badge: 'MANDATORY',
+                    imageUrl: ob.interiorRearPhotoUrl,
+                    localPath: ob.interiorRearPhotoLocalPath,
+                    onTap: () => _showAddPhotoOptions(context, slot: 'INTERIOR_REAR', slotName: 'Interior Back Seats'),
+                    onDelete: () => _confirmDeletePhoto(context, 'Interior Back Seats', () => ob.removeInteriorRearPhoto()),
+                  ),
               ],
+            ),
+
+            const SizedBox(height: 12),
+            // Extra Optional Angles Tile
+            _AddMoreAnglesTile(
+              count: ob.additionalPhotoUrls.length,
+              onTap: () => _showAddPhotoOptions(context, slotName: 'Additional Angle'),
             ),
 
             // If additional photos are uploaded, display their thumbnails below
@@ -1045,7 +1349,6 @@ class _PhotoSlotCard extends StatelessWidget {
     this.localPath,
     required this.onTap,
     required this.onDelete,
-    this.onEditPlate,
     this.badge,
     this.isCover = false,
   });
@@ -1057,7 +1360,6 @@ class _PhotoSlotCard extends StatelessWidget {
   final String? localPath;
   final VoidCallback onTap;
   final VoidCallback onDelete;
-  final VoidCallback? onEditPlate;
   final String? badge;
   final bool isCover;
 
@@ -1128,31 +1430,6 @@ class _PhotoSlotCard extends StatelessWidget {
                         fontSize: 9,
                         color: isCover ? AppColors.primary : Colors.white,
                         fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              // AYO Plate adjustment button
-              if (onEditPlate != null)
-                Positioned(
-                  top: 6,
-                  right: 36,
-                  child: InkWell(
-                    onTap: onEditPlate,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        'AYO',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
-                        ),
                       ),
                     ),
                   ),

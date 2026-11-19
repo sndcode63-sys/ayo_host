@@ -117,6 +117,11 @@ class AuthController extends ChangeNotifier {
         host = onboardingStatus?.profile;
       } catch (_) {}
 
+      // Sync FCM token immediately on successful login
+      try {
+        PushService.syncTokenWithBackend();
+      } catch (_) {}
+
       return true;
     } catch (e) {
       error = e.toString();
@@ -171,6 +176,11 @@ class AuthController extends ChangeNotifier {
         host = onboardingStatus?.profile;
       } catch (_) {}
 
+      // Sync FCM token immediately on successful login
+      try {
+        PushService.syncTokenWithBackend();
+      } catch (_) {}
+
       return true;
     } catch (e) {
       error = e.toString();
@@ -192,6 +202,11 @@ class AuthController extends ChangeNotifier {
         host = onboardingStatus?.profile;
       } catch (_) {}
 
+      // Sync FCM token immediately on successful login
+      try {
+        PushService.syncTokenWithBackend();
+      } catch (_) {}
+
       return true;
     } catch (e) {
       error = e.toString();
@@ -206,6 +221,11 @@ class AuthController extends ChangeNotifier {
 
 
   Future<void> signOut() async {
+    // 2. Deactivate FCM token on backend before local credentials are wiped
+    try {
+      await PushService.deactivateTokenOnBackend();
+    } catch (_) {}
+
     await _repo.logout();
     try {
       await FirebaseAuth.instance.signOut();
@@ -250,86 +270,142 @@ class DashboardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load() async {
-    loading = true;
-    error = null;
+  /// Instant pre-seed from existing auth data so first frame renders in 0ms without waiting for APIs.
+  void seedInitialFromAuth({
+    User? user,
+    HostProfile? hostProfile,
+    OnboardingStatus? onboarding,
+  }) {
+    if (hostProfile != null) {
+      this.hostProfile = hostProfile;
+    }
+    if (onboarding != null) {
+      onboardingStatus = onboarding;
+      if (onboarding.profile != null &&
+          (this.hostProfile == null || this.hostProfile!.firstName.isEmpty)) {
+        this.hostProfile = onboarding.profile;
+      }
+    }
+
+    final name = (this.hostProfile != null && this.hostProfile!.firstName.isNotEmpty)
+        ? this.hostProfile!.firstName
+        : (user?.name?.isNotEmpty == true ? user!.name! : '');
+
+    // Pre-populate stats if not yet available to eliminate post-login shimmer lag
+    stats ??= DashboardStats(
+      greeting: 'Welcome back,',
+      hostName: name,
+      totalRevenue: 0,
+      revenueChangePercent: 0,
+      pendingPayout: 0,
+      payoutDate: '',
+      activeRides: 0,
+      totalVehicles: 0,
+      occupancyPercent: 0,
+      nextHandover: null,
+    );
+
     notifyListeners();
+  }
+
+  /// Load dashboard data with full parallelization (0 sequential waits) and timeouts
+  Future<void> load({bool silent = false}) async {
+    if (stats == null && !silent) {
+      loading = true;
+      notifyListeners();
+    }
+    error = null;
     try {
       final results = await Future.wait([
-        _repo.fetchVehicles().catchError((e) {
+        _repo.fetchVehicles().timeout(const Duration(seconds: 8)).catchError((e) {
           LoggerService.error('Fetch vehicles error', error: e);
-          return <Vehicle>[];
+          return vehicles;
         }),
-        TripsService.getUpcomingTrips().catchError((e) {
+        TripsService.getUpcomingTrips().timeout(const Duration(seconds: 8)).catchError((e) {
           LoggerService.error('Fetch upcoming trips error', error: e);
-          return <Trip>[];
+          return upcomingTrips;
         }),
-        _repo.fetchProfile().catchError((e) {
-          return const HostProfile(
-            id: '',
-            firstName: '',
-            lastName: '',
-            city: '',
-            bio: '',
-            step: 0,
-            isCompleted: false,
-          );
+        _repo.fetchProfile().timeout(const Duration(seconds: 8)).catchError((e) {
+          return hostProfile ??
+              const HostProfile(
+                id: '',
+                firstName: '',
+                lastName: '',
+                city: '',
+                bio: '',
+                step: 0,
+                isCompleted: false,
+              );
         }),
-        HostService.getSupportConfig().catchError((e) {
+        HostService.getSupportConfig().timeout(const Duration(seconds: 5)).catchError((e) {
           LoggerService.error('Fetch support config error', error: e);
-          return const SupportConfig(
-            whatsapp: '',
-            phone: '',
-            email: '',
-            whatsappLink: '',
-            telLink: '',
-          );
+          return supportConfig ??
+              const SupportConfig(
+                whatsapp: '',
+                phone: '',
+                email: '',
+                whatsappLink: '',
+                telLink: '',
+              );
         }),
-        HostService.getPlatformPolicies().catchError((e) {
+        HostService.getPlatformPolicies().timeout(const Duration(seconds: 5)).catchError((e) {
           LoggerService.error('Fetch platform policies error', error: e);
-          return const PlatformPolicies(
-            minRenterAge: 21,
-            cancellationFreeHours: 24,
-            coverageText: 'Comprehensive insurance with 24/7 roadside assistance.',
-            currency: 'INR',
-          );
+          return platformPolicies ??
+              const PlatformPolicies(
+                minRenterAge: 21,
+                cancellationFreeHours: 24,
+                coverageText: 'Comprehensive insurance with 24/7 roadside assistance.',
+                currency: 'INR',
+              );
         }),
-        HostService.getOnboardingStatus().catchError((e) {
+        HostService.getOnboardingStatus().timeout(const Duration(seconds: 5)).catchError((e) {
           LoggerService.error('Fetch onboarding status error', error: e);
-          return const OnboardingStatus(
-            onboardingCompleted: false,
-            currentStep: '1',
-            profileCompleted: false,
-            payoutCompleted: false,
-            kycStatus: 'NOT_STARTED',
-          );
+          return onboardingStatus ??
+              const OnboardingStatus(
+                onboardingCompleted: false,
+                currentStep: '1',
+                profileCompleted: false,
+                payoutCompleted: false,
+                kycStatus: 'NOT_STARTED',
+              );
         }),
-        HostService.getPaymentsConfig().catchError((e) {
+        HostService.getPaymentsConfig().timeout(const Duration(seconds: 5)).catchError((e) {
           LoggerService.error('Fetch payments config error', error: e);
-          return const PaymentsConfig(
-            keyId: '',
-            currency: 'INR',
-            name: 'AYO Host Platform',
-            description: 'Host Listing & Verification Payment',
-          );
+          return paymentsConfig ??
+              const PaymentsConfig(
+                keyId: '',
+                currency: 'INR',
+                name: 'AYO Host Platform',
+                description: 'Host Listing & Verification Payment',
+              );
+        }),
+        TripsService.getActiveTrips().timeout(const Duration(seconds: 8)).catchError((e) {
+          LoggerService.error('Fetch active trips error', error: e);
+          return activeTrips;
+        }),
+        HostService.getEarnings().timeout(const Duration(seconds: 8)).catchError((e) {
+          LoggerService.info('Earnings unavailable for dashboard: $e');
+          return null;
         }),
       ]);
 
       vehicles = results[0] as List<Vehicle>;
       upcomingTrips = results[1] as List<Trip>;
-      hostProfile = results[2] as HostProfile;
+      final profile = results[2] as HostProfile;
+      if (profile.firstName.isNotEmpty) {
+        hostProfile = profile;
+      }
       supportConfig = results[3] as SupportConfig;
       platformPolicies = results[4] as PlatformPolicies;
-      onboardingStatus = results[5] as OnboardingStatus;
-      paymentsConfig = results[6] as PaymentsConfig;
-      activeTrips = await TripsService.getActiveTrips();
-
-      EarningsStats? earnings;
-      try {
-        earnings = await HostService.getEarnings();
-      } catch (e) {
-        LoggerService.info('Earnings unavailable for dashboard: $e');
+      final onb = results[5] as OnboardingStatus;
+      if (onb.kycStatus.isNotEmpty && onb.kycStatus != 'NOT_STARTED') {
+        onboardingStatus = onb;
+      } else if (onboardingStatus == null) {
+        onboardingStatus = onb;
       }
+      paymentsConfig = results[6] as PaymentsConfig;
+      activeTrips = results[7] as List<Trip>;
+      final earnings = results[8] as EarningsStats?;
 
       Handover? nextHandover;
       if (upcomingTrips.isNotEmpty) {
@@ -354,10 +430,10 @@ class DashboardController extends ChangeNotifier {
         greeting: 'Welcome back,',
         hostName: hostProfile?.firstName.isNotEmpty == true
             ? hostProfile!.firstName
-            : '',
-        totalRevenue: earnings?.total ?? 0,
-        revenueChangePercent: earnings?.changePercent ?? 0,
-        pendingPayout: earnings?.pendingPayout ?? 0,
+            : (stats?.hostName ?? ''),
+        totalRevenue: earnings?.total ?? stats?.totalRevenue ?? 0,
+        revenueChangePercent: earnings?.changePercent ?? stats?.revenueChangePercent ?? 0,
+        pendingPayout: earnings?.pendingPayout ?? stats?.pendingPayout ?? 0,
         payoutDate: '',
         activeRides: activeCount,
         totalVehicles: vehicles.length,
@@ -492,9 +568,18 @@ class ProfileController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load() async {
-    loading = true;
-    notifyListeners();
+  void seedInitial(HostProfile? initialProfile) {
+    if (initialProfile != null) {
+      profile = initialProfile;
+      notifyListeners();
+    }
+  }
+
+  Future<void> load({bool silent = false}) async {
+    if (profile == null && !silent) {
+      loading = true;
+      notifyListeners();
+    }
     try {
       profile = await _repo.fetchProfile();
     } catch (e) {
@@ -611,37 +696,81 @@ class OnboardingController extends ChangeNotifier {
   String drivetrain = '2WD';
   String fuelType = 'Petrol';
 
-  // 3 Mandatory Vehicle Listing Photo Slots (Front/Cover, Interior, Rear)
-  String frontPhotoUrl = '';      // Front Angle (COVER) - Mandatory
+  // AYO Mandatory Vehicle Listing Photo Slots (Car: 6 slots, Bike: 5 slots)
+  String frontPhotoUrl = '';          // 1. Front Straight (Cover) - Mandatory & Plate Required
   String? frontPhotoLocalPath;
 
-  String interiorPhotoUrl = '';   // Interior / Cockpit - Mandatory
+  String rearPhotoUrl = '';           // 2. Rear Straight (Trunk & Bumper) - Mandatory & Plate Required
+  String? rearPhotoLocalPath;
+
+  String frontLeftPhotoUrl = '';      // 3. Front-Left (45° Angle) - Mandatory Exterior Profile
+  String? frontLeftPhotoLocalPath;
+
+  String rearRightPhotoUrl = '';      // 4. Rear-Right (45° Angle) - Mandatory Exterior Profile
+  String? rearRightPhotoLocalPath;
+
+  String interiorPhotoUrl = '';       // 5. Interior Front (Cockpit/Dashboard) - Mandatory
   String? interiorPhotoLocalPath;
 
-  String rearPhotoUrl = '';       // Rear & Trunk - Mandatory
-  String? rearPhotoLocalPath;
+  String interiorRearPhotoUrl = '';   // 6. Interior Rear (Back Seats) - Mandatory
+  String? interiorRearPhotoLocalPath;
 
   List<String> additionalPhotoUrls = []; // Extra angles up to 8 total
   List<String> additionalPhotoLocalPaths = [];
 
+  // Bike Amenities & Specs
+  int helmetCount = 1; // 0, 1, or 2 helmets provided for bike
+  bool hasMobileHolder = false;
+  bool hasUsbCharger = false;
+
+  bool get isBike => vehicleType.trim().toUpperCase() == 'BIKE';
+
+  int get targetMandatoryPhotosCount => isBike ? 5 : 6;
+
   List<String> get photoUrls {
     final list = <String>[];
     if (frontPhotoUrl.isNotEmpty) list.add(frontPhotoUrl);
-    if (interiorPhotoUrl.isNotEmpty) list.add(interiorPhotoUrl);
     if (rearPhotoUrl.isNotEmpty) list.add(rearPhotoUrl);
+    if (frontLeftPhotoUrl.isNotEmpty) list.add(frontLeftPhotoUrl);
+    if (rearRightPhotoUrl.isNotEmpty) list.add(rearRightPhotoUrl);
+    if (interiorPhotoUrl.isNotEmpty) list.add(interiorPhotoUrl);
+    if (!isBike && interiorRearPhotoUrl.isNotEmpty) list.add(interiorRearPhotoUrl);
     list.addAll(additionalPhotoUrls);
     return list;
   }
 
-  bool get hasThreeMandatoryPhotos =>
-      (frontPhotoUrl.isNotEmpty || (frontPhotoLocalPath != null && frontPhotoLocalPath!.isNotEmpty)) &&
-      (interiorPhotoUrl.isNotEmpty || (interiorPhotoLocalPath != null && interiorPhotoLocalPath!.isNotEmpty)) &&
-      (rearPhotoUrl.isNotEmpty || (rearPhotoLocalPath != null && rearPhotoLocalPath!.isNotEmpty));
+  bool get hasMandatoryPhotos => mandatoryPhotosCount >= targetMandatoryPhotosCount;
 
-  int get mandatoryPhotosCount =>
-      ((frontPhotoUrl.isNotEmpty || (frontPhotoLocalPath != null && frontPhotoLocalPath!.isNotEmpty)) ? 1 : 0) +
-      ((interiorPhotoUrl.isNotEmpty || (interiorPhotoLocalPath != null && interiorPhotoLocalPath!.isNotEmpty)) ? 1 : 0) +
-      ((rearPhotoUrl.isNotEmpty || (rearPhotoLocalPath != null && rearPhotoLocalPath!.isNotEmpty)) ? 1 : 0);
+  bool get hasSixMandatoryPhotos => hasMandatoryPhotos;
+
+  // Alias for backward compatibility
+  bool get hasThreeMandatoryPhotos => hasMandatoryPhotos;
+
+  int get mandatoryPhotosCount {
+    final front = (frontPhotoUrl.isNotEmpty || (frontPhotoLocalPath != null && frontPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    final rear = (rearPhotoUrl.isNotEmpty || (rearPhotoLocalPath != null && rearPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    final fLeft = (frontLeftPhotoUrl.isNotEmpty || (frontLeftPhotoLocalPath != null && frontLeftPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    final rRight = (rearRightPhotoUrl.isNotEmpty || (rearRightPhotoLocalPath != null && rearRightPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    final interior = (interiorPhotoUrl.isNotEmpty || (interiorPhotoLocalPath != null && interiorPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    if (isBike) {
+      return front + rear + fLeft + rRight + interior;
+    }
+    final intRear = (interiorRearPhotoUrl.isNotEmpty || (interiorRearPhotoLocalPath != null && interiorRearPhotoLocalPath!.isNotEmpty)) ? 1 : 0;
+    return front + rear + fLeft + rRight + interior + intRear;
+  }
+
+  void setPickupLocation({
+    required String address,
+    required String pin,
+    double? lat,
+    double? lng,
+  }) {
+    pickupAddress = address.trim();
+    pincode = pin.trim();
+    pickupLat = lat;
+    pickupLng = lng;
+    notifyListeners();
+  }
 
   // Map storing uploaded legal document URLs ('RC', 'HOST_DL', 'INSURANCE', 'POLLUTION')
   Map<String, String> uploadedDocUrls = {};
@@ -769,7 +898,49 @@ class OnboardingController extends ChangeNotifier {
       await HostService.deleteVehiclePhoto(
         vehicleId: createdVehicleId,
         photoUrl: oldUrl,
-        category: 'REAR',
+        category: 'REAR_TRUNK',
+      );
+    }
+  }
+
+  Future<void> removeFrontLeftPhoto() async {
+    final oldUrl = frontLeftPhotoUrl;
+    frontLeftPhotoUrl = '';
+    frontLeftPhotoLocalPath = null;
+    notifyListeners();
+    if (createdVehicleId.isNotEmpty && oldUrl.isNotEmpty) {
+      await HostService.deleteVehiclePhoto(
+        vehicleId: createdVehicleId,
+        photoUrl: oldUrl,
+        category: 'FRONT_LEFT',
+      );
+    }
+  }
+
+  Future<void> removeRearRightPhoto() async {
+    final oldUrl = rearRightPhotoUrl;
+    rearRightPhotoUrl = '';
+    rearRightPhotoLocalPath = null;
+    notifyListeners();
+    if (createdVehicleId.isNotEmpty && oldUrl.isNotEmpty) {
+      await HostService.deleteVehiclePhoto(
+        vehicleId: createdVehicleId,
+        photoUrl: oldUrl,
+        category: 'REAR_RIGHT',
+      );
+    }
+  }
+
+  Future<void> removeInteriorRearPhoto() async {
+    final oldUrl = interiorRearPhotoUrl;
+    interiorRearPhotoUrl = '';
+    interiorRearPhotoLocalPath = null;
+    notifyListeners();
+    if (createdVehicleId.isNotEmpty && oldUrl.isNotEmpty) {
+      await HostService.deleteVehiclePhoto(
+        vehicleId: createdVehicleId,
+        photoUrl: oldUrl,
+        category: 'INTERIOR_REAR',
       );
     }
   }
@@ -939,20 +1110,18 @@ class OnboardingController extends ChangeNotifier {
     // 1. Immediately set local path so the UI previews the chosen photo with 0ms latency
     if (slot == 'FRONT') {
       frontPhotoLocalPath = file.path;
-    } else if (slot == 'INTERIOR') {
-      interiorPhotoLocalPath = file.path;
     } else if (slot == 'REAR') {
       rearPhotoLocalPath = file.path;
+    } else if (slot == 'FRONT_LEFT') {
+      frontLeftPhotoLocalPath = file.path;
+    } else if (slot == 'REAR_RIGHT') {
+      rearRightPhotoLocalPath = file.path;
+    } else if (slot == 'INTERIOR') {
+      interiorPhotoLocalPath = file.path;
+    } else if (slot == 'INTERIOR_REAR') {
+      interiorRearPhotoLocalPath = file.path;
     } else {
-      if (frontPhotoLocalPath == null && frontPhotoUrl.isEmpty) {
-        frontPhotoLocalPath = file.path;
-      } else if (interiorPhotoLocalPath == null && interiorPhotoUrl.isEmpty) {
-        interiorPhotoLocalPath = file.path;
-      } else if (rearPhotoLocalPath == null && rearPhotoUrl.isEmpty) {
-        rearPhotoLocalPath = file.path;
-      } else {
-        additionalPhotoLocalPaths.add(file.path);
-      }
+      additionalPhotoLocalPaths.add(file.path);
     }
 
     uploadingPhoto = true;
@@ -960,11 +1129,17 @@ class OnboardingController extends ChangeNotifier {
     try {
       final String category = slot == 'FRONT'
           ? 'COVER'
-          : slot == 'INTERIOR'
-              ? 'INTERIOR'
-              : slot == 'REAR'
-                  ? 'REAR_TRUNK'
-                  : 'OTHER';
+          : slot == 'REAR'
+              ? 'REAR_TRUNK'
+              : slot == 'FRONT_LEFT'
+                  ? 'FRONT_LEFT'
+                  : slot == 'REAR_RIGHT'
+                      ? 'REAR_RIGHT'
+                      : slot == 'INTERIOR'
+                          ? 'INTERIOR'
+                          : slot == 'INTERIOR_REAR'
+                              ? 'INTERIOR_REAR'
+                              : 'OTHER';
 
       final String url;
       if (createdVehicleId.isNotEmpty) {
@@ -982,20 +1157,18 @@ class OnboardingController extends ChangeNotifier {
 
       if (slot == 'FRONT') {
         frontPhotoUrl = url;
-      } else if (slot == 'INTERIOR') {
-        interiorPhotoUrl = url;
       } else if (slot == 'REAR') {
         rearPhotoUrl = url;
+      } else if (slot == 'FRONT_LEFT') {
+        frontLeftPhotoUrl = url;
+      } else if (slot == 'REAR_RIGHT') {
+        rearRightPhotoUrl = url;
+      } else if (slot == 'INTERIOR') {
+        interiorPhotoUrl = url;
+      } else if (slot == 'INTERIOR_REAR') {
+        interiorRearPhotoUrl = url;
       } else {
-        if (frontPhotoUrl.isEmpty) {
-          frontPhotoUrl = url;
-        } else if (interiorPhotoUrl.isEmpty) {
-          interiorPhotoUrl = url;
-        } else if (rearPhotoUrl.isEmpty) {
-          rearPhotoUrl = url;
-        } else {
-          addAdditionalPhoto(url, localPath: file.path);
-        }
+        addAdditionalPhoto(url, localPath: file.path);
       }
       if (createdVehicleId.isNotEmpty) {
         VehiclePhotosCache.set(createdVehicleId, photoUrls);
@@ -1137,9 +1310,9 @@ class OnboardingController extends ChangeNotifier {
       return false;
     }
 
-    if (!hasThreeMandatoryPhotos) {
+    if (!hasSixMandatoryPhotos) {
       ToastService.showWarning(
-          'Please upload all 3 mandatory photos: Front Angle (Cover), Interior / Cockpit, and Rear & Trunk.');
+          'Please upload all 6 mandatory photos: Front, Rear, Front-Left, Rear-Right, Interior Cockpit, and Rear Seats.');
       return false;
     }
 
@@ -1166,6 +1339,9 @@ class OnboardingController extends ChangeNotifier {
     notifyListeners();
     try {
       final ratePaise = (dailyRate * 100).round();
+      final hourlyRatePaise = hourlyRentals
+          ? ((hourlyRate > 0 ? hourlyRate : (dailyRate / 10).roundToDouble()) * 100).round()
+          : 0;
       final validPhotos = photoUrls.where((u) => u.startsWith('http')).toList();
 
       final payload = <String, dynamic>{
@@ -1178,12 +1354,17 @@ class OnboardingController extends ChangeNotifier {
         'registration_number': '${plateState.split(' - ').first} ${plate.trim().toUpperCase()}',
         'name': '${make.trim()} ${model.trim()}',
         'description': 'Host vehicle listed on AYO platform.',
-        'daily_rate': dailyRate.toInt(),
+        // Send rates in PAISE (backend stores & expects paise)
+        'daily_rate': ratePaise,
         'daily_rate_inr': dailyRate.toInt(),
         'daily_rate_paise': ratePaise,
-        'weekend_daily_rate': weekendRate > 0 ? weekendRate.toInt() : (dailyRate * 1.2).round(),
-        'hourly_rate': hourlyRentals ? (hourlyRate > 0 ? hourlyRate.toInt() : (dailyRate / 10).round()) : 0,
-        'hourly_rate_inr': hourlyRentals ? (hourlyRate > 0 ? hourlyRate.toInt() : (dailyRate / 10).round()) : 0,
+        'weekend_daily_rate': weekendRate > 0
+            ? (weekendRate * 100).round()
+            : (ratePaise * 1.2).round(),
+        'hourly_rate': hourlyRatePaise,
+        'hourly_rate_inr': hourlyRentals
+            ? (hourlyRate > 0 ? hourlyRate.toInt() : (dailyRate / 10).round())
+            : 0,
         'lat': lat,
         'lng': lng,
         'location': {
@@ -1200,8 +1381,11 @@ class OnboardingController extends ChangeNotifier {
         'cover_photo_url': frontPhotoUrl.isNotEmpty ? frontPhotoUrl : (validPhotos.isNotEmpty ? validPhotos.first : null),
         'photo_categories': {
           'cover': frontPhotoUrl,
-          'interior': interiorPhotoUrl,
           'rear_trunk': rearPhotoUrl,
+          'front_left': frontLeftPhotoUrl,
+          'rear_right': rearRightPhotoUrl,
+          'interior': interiorPhotoUrl,
+          'interior_rear': interiorRearPhotoUrl,
           'other': additionalPhotoUrls,
         },
         'instant_unlock': true,
@@ -1231,12 +1415,15 @@ class OnboardingController extends ChangeNotifier {
       }
 
       if (createdVehicleId.isNotEmpty) {
-        // Batch confirm photos with official uppercase categories (COVER, INTERIOR, REAR_TRUNK, OTHER)
+        // Batch confirm photos with official uppercase categories (COVER, REAR_TRUNK, FRONT_LEFT, REAR_RIGHT, INTERIOR, INTERIOR_REAR, OTHER)
         try {
           final photosBatch = <Map<String, String>>[];
           if (frontPhotoUrl.isNotEmpty) photosBatch.add({'url': frontPhotoUrl, 'category': 'COVER'});
-          if (interiorPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorPhotoUrl, 'category': 'INTERIOR'});
           if (rearPhotoUrl.isNotEmpty) photosBatch.add({'url': rearPhotoUrl, 'category': 'REAR_TRUNK'});
+          if (frontLeftPhotoUrl.isNotEmpty) photosBatch.add({'url': frontLeftPhotoUrl, 'category': 'FRONT_LEFT'});
+          if (rearRightPhotoUrl.isNotEmpty) photosBatch.add({'url': rearRightPhotoUrl, 'category': 'REAR_RIGHT'});
+          if (interiorPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorPhotoUrl, 'category': 'INTERIOR'});
+          if (interiorRearPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorRearPhotoUrl, 'category': 'INTERIOR_REAR'});
           for (final u in additionalPhotoUrls) {
             if (u.isNotEmpty) photosBatch.add({'url': u, 'category': 'OTHER'});
           }

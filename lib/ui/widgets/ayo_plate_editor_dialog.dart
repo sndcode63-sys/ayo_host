@@ -3,14 +3,13 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
+import '../../core/services/plate_detector_service.dart';
 import '../../core/theme/app_colors.dart';
 
-/// Vehicle photo editor: the host places the AYO plate (white "AYO" on brand red)
-/// exactly over the vehicle's real number plate. The plate is then drawn permanently
-/// into the photo at the photo's real resolution and THAT image is uploaded, so the
-/// AYO plate shows everywhere the photo is displayed (app, customer app, web).
-///
-/// Gestures on the photo: drag = move, pinch = resize, two-finger twist = rotate.
+/// Vehicle photo editor: Automatically detects the vehicle number plate,
+/// covers it with a brand red badge, and centers crisp white "AYO" text.
+/// The plate is then drawn permanently into the photo at high resolution
+/// and that composited image is uploaded.
 class AyoPlateEditorDialog extends StatefulWidget {
   const AyoPlateEditorDialog({
     super.key,
@@ -52,14 +51,14 @@ class _PlateSpec {
 
   double cx = 0.5; // centre x, 0..1 of photo width
   double cy = 0.72; // centre y, 0..1 of photo height
-  double widthFrac = 0.18; // plate width as fraction of photo width
-  double angle = 0; // radians
+  double widthFrac = 0.22; // plate width as fraction of photo width
+  double angle = 0.0; // radians
+  double aspect = 3.4; // width : height
 }
 
-const double _kPlateAspect = 3.4; // width : height
+const double _kDefaultPlateAspect = 3.4; // default width : height for standard Indian plates
 
-/// Draws the photo and (optionally) the AYO plate. Used by BOTH the live preview and
-/// the final export, so what the host sees is exactly what gets uploaded.
+/// Draws the photo and the AYO plate. Used by BOTH the live preview and the final export.
 void _paintComposite(Canvas canvas, Size size, ui.Image image, _PlateSpec? plate) {
   canvas.drawImageRect(
     image,
@@ -69,8 +68,9 @@ void _paintComposite(Canvas canvas, Size size, ui.Image image, _PlateSpec? plate
   );
   if (plate == null) return;
 
+  final aspect = plate.aspect > 0 ? plate.aspect : _kDefaultPlateAspect;
   final w = size.width * plate.widthFrac;
-  final h = w / _kPlateAspect;
+  final h = w / aspect;
 
   canvas.save();
   canvas.translate(plate.cx * size.width, plate.cy * size.height);
@@ -81,16 +81,18 @@ void _paintComposite(Canvas canvas, Size size, ui.Image image, _PlateSpec? plate
     Radius.circular(h * 0.14),
   );
 
-  // soft contact shadow so the plate sits on the bumper
+  // Soft contact shadow so the plate sits naturally on the bumper
   canvas.drawRRect(
     outer.shift(Offset(0, h * 0.05)),
     Paint()
       ..color = Colors.black.withValues(alpha: 0.35)
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, h * 0.08),
   );
-  // light metal frame
+
+  // Subtle clean metal / outer frame
   canvas.drawRRect(outer, Paint()..color = const Color(0xFFE9EAEE));
-  // red plate face
+
+  // Red plate face: AYO Brand Red with subtle depth gradient
   final inset = h * 0.07;
   final face = RRect.fromRectAndRadius(
     Rect.fromCenter(center: Offset.zero, width: w - inset * 2, height: h - inset * 2),
@@ -106,7 +108,7 @@ void _paintComposite(Canvas canvas, Size size, ui.Image image, _PlateSpec? plate
       ),
   );
 
-  // white AYO text, auto-fit to the plate face
+  // Bold white AYO text, perfectly auto-fitted and centered on the plate face
   final tp = TextPainter(
     text: TextSpan(
       text: 'AYO',
@@ -146,13 +148,17 @@ class _PhotoPainter extends CustomPainter {
 class _AyoPlateEditorDialogState extends State<AyoPlateEditorDialog> {
   ui.Image? _image;
   String? _loadError;
-  static const bool _applyPlate = true; // AYO plate is mandatory on every exterior photo
   bool _isProcessing = false;
+  bool _isScanning = false;
+  PlateDetectionResult? _detectionResult;
   final _PlateSpec _plate = _PlateSpec();
 
-  // gesture baselines
+  // Gesture baselines
   late double _baseW;
   late double _baseAngle;
+  late Offset _dragStartFocal;
+  late double _startCx;
+  late double _startCy;
 
   @override
   void initState() {
@@ -176,12 +182,62 @@ class _AyoPlateEditorDialogState extends State<AyoPlateEditorDialog> {
         return;
       }
       setState(() => _image = frame.image);
+
+      // Trigger automatic number plate detection
+      _runPlateDetection(frame.image.width, frame.image.height);
     } catch (e) {
       if (mounted) setState(() => _loadError = 'Could not open this photo.');
     }
   }
 
-  /// Renders the photo + plate at the photo's real resolution (long side capped at 2048px).
+  Future<void> _runPlateDetection(int imgW, int imgH) async {
+    if (!mounted) return;
+    setState(() => _isScanning = true);
+    try {
+      final result = await PlateDetectorService.instance.detectPlate(
+        widget.imageFile,
+        imageW: imgW,
+        imageH: imgH,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        _isScanning = false;
+        _detectionResult = result;
+        if (result.isDetected) {
+          _plate.cx = result.cx;
+          _plate.cy = result.cy;
+          _plate.widthFrac = result.widthFrac;
+          _plate.angle = result.angle;
+          if (result.boundingBox != null && result.boundingBox!.height > 0) {
+            final aspect = result.boundingBox!.width / result.boundingBox!.height;
+            _plate.aspect = aspect.clamp(1.1, 4.5);
+          }
+        }
+      });
+    } catch (e) {
+      debugPrint('[AyoPlateEditor] Auto-detection error: $e');
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  void _resetToDetected() {
+    final res = _detectionResult;
+    if (res != null && res.isDetected) {
+      setState(() {
+        _plate.cx = res.cx;
+        _plate.cy = res.cy;
+        _plate.widthFrac = res.widthFrac;
+        _plate.angle = res.angle;
+        if (res.boundingBox != null && res.boundingBox!.height > 0) {
+          final aspect = res.boundingBox!.width / res.boundingBox!.height;
+          _plate.aspect = aspect.clamp(1.1, 4.5);
+        }
+      });
+    }
+  }
+
+  /// Renders the photo + plate at high resolution (long side capped at 2048px).
   Future<void> _applyAndReturn() async {
     final image = _image;
     if (image == null) return;
@@ -231,30 +287,87 @@ class _AyoPlateEditorDialogState extends State<AyoPlateEditorDialog> {
           widget.title,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
         ),
+        actions: [
+          if (_detectionResult?.isDetected == true)
+            IconButton(
+              tooltip: 'Reset to Auto-detected Plate',
+              icon: const Icon(Icons.auto_fix_high_rounded, color: Colors.amberAccent),
+              onPressed: _resetToDetected,
+            ),
+        ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: Colors.white.withValues(alpha: 0.08),
-              child: Row(
-                children: [
-                  const Icon(Icons.touch_app_rounded, color: AppColors.primary, size: 20),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Cover the real number plate: drag to move, pinch to resize, twist to rotate',
-                      style: TextStyle(color: Color(0xFFE2E4E8), fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildDetectionBanner(),
             Expanded(child: _buildCanvas()),
             _buildControls(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildDetectionBanner() {
+    if (_isScanning) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: const Color(0xFF1E1A29),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'AI scanning for vehicle number plate...',
+                style: TextStyle(color: Color(0xFFE2E4E8), fontSize: 12, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_detectionResult?.isDetected == true) {
+      final text = _detectionResult!.detectedText;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        color: const Color(0xFF12281A),
+        child: Row(
+          children: [
+            const Icon(Icons.check_circle_rounded, color: Color(0xFF34D399), size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text != null && text.isNotEmpty
+                    ? 'Plate auto-detected: $text — Red AYO plate applied.'
+                    : 'Vehicle number plate auto-detected and covered with Red AYO plate.',
+                style: const TextStyle(color: Color(0xFFD1FAE5), fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: Colors.white.withValues(alpha: 0.08),
+      child: const Row(
+        children: [
+          Icon(Icons.touch_app_rounded, color: AppColors.primary, size: 20),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Drag to move, pinch to resize, or use sliders below if adjustment is needed.',
+              style: TextStyle(color: Color(0xFFE2E4E8), fontSize: 12),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -290,28 +403,32 @@ class _AyoPlateEditorDialogState extends State<AyoPlateEditorDialog> {
                   onScaleStart: (d) {
                     _baseW = _plate.widthFrac;
                     _baseAngle = _plate.angle;
-                    if (_applyPlate) {
-                      // tapping/starting on the photo jumps the plate to the finger
-                      setState(() {
-                        _plate.cx = (d.localFocalPoint.dx / size.width).clamp(0.0, 1.0);
-                        _plate.cy = (d.localFocalPoint.dy / size.height).clamp(0.0, 1.0);
-                      });
-                    }
+                    _dragStartFocal = d.localFocalPoint;
+                    _startCx = _plate.cx;
+                    _startCy = _plate.cy;
                   },
                   onScaleUpdate: (d) {
-                    if (!_applyPlate) return;
                     setState(() {
-                      _plate.cx = (d.localFocalPoint.dx / size.width).clamp(0.0, 1.0);
-                      _plate.cy = (d.localFocalPoint.dy / size.height).clamp(0.0, 1.0);
-                      if (d.pointerCount > 1) {
+                      if (d.pointerCount == 1) {
+                        // Smooth 1-finger relative slide
+                        final dx = (d.localFocalPoint.dx - _dragStartFocal.dx) / size.width;
+                        final dy = (d.localFocalPoint.dy - _dragStartFocal.dy) / size.height;
+                        _plate.cx = (_startCx + dx).clamp(0.0, 1.0);
+                        _plate.cy = (_startCy + dy).clamp(0.0, 1.0);
+                      } else if (d.pointerCount > 1) {
+                        // 2-finger pinch to resize & rotate
                         _plate.widthFrac = (_baseW * d.scale).clamp(0.04, 0.6);
                         _plate.angle = _baseAngle + d.rotation;
+                        final dx = (d.localFocalPoint.dx - _dragStartFocal.dx) / size.width;
+                        final dy = (d.localFocalPoint.dy - _dragStartFocal.dy) / size.height;
+                        _plate.cx = (_startCx + dx).clamp(0.0, 1.0);
+                        _plate.cy = (_startCy + dy).clamp(0.0, 1.0);
                       }
                     });
                   },
                   child: CustomPaint(
                     size: size,
-                    painter: _PhotoPainter(image, _applyPlate ? _plate : null),
+                    painter: _PhotoPainter(image, _plate),
                   ),
                 ),
               ),
@@ -332,23 +449,21 @@ class _AyoPlateEditorDialogState extends State<AyoPlateEditorDialog> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_applyPlate) ...[
-            _sliderRow(
-              label: 'Size',
-              value: _plate.widthFrac,
-              min: 0.04,
-              max: 0.6,
-              onChanged: (v) => setState(() => _plate.widthFrac = v),
-            ),
-            _sliderRow(
-              label: 'Tilt',
-              value: _plate.angle.clamp(-0.8, 0.8),
-              min: -0.8,
-              max: 0.8,
-              onChanged: (v) => setState(() => _plate.angle = v),
-            ),
-            const SizedBox(height: 6),
-          ],
+          _sliderRow(
+            label: 'Size',
+            value: _plate.widthFrac,
+            min: 0.04,
+            max: 0.6,
+            onChanged: (v) => setState(() => _plate.widthFrac = v),
+          ),
+          _sliderRow(
+            label: 'Tilt',
+            value: _plate.angle.clamp(-0.8, 0.8),
+            min: -0.8,
+            max: 0.8,
+            onChanged: (v) => setState(() => _plate.angle = v),
+          ),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(

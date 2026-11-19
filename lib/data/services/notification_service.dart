@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import '../../core/config/api_config.dart';
 import '../../core/services/logger_service.dart';
+import '../../core/services/secure_storage_service.dart';
 import '../models/models.dart';
 import 'api_client.dart';
 
@@ -24,8 +27,63 @@ class NotificationService {
     return d is Map<String, dynamic> ? d : res;
   }
 
-  /// No-op: backend does not support FCM token registration.
-  static Future<void> registerFcmToken(String token, String platform) async {}
+  /// Syncs FCM registration token with AYO backend on login / token refresh.
+  /// POST /api/v1/notifications/fcm-token
+  static Future<bool> syncFcmToken({
+    required String token,
+    String? platform,
+    String? deviceId,
+    String appVersion = '1.0.4',
+  }) async {
+    final cleanToken = token.trim();
+    if (cleanToken.isEmpty) return false;
+
+    final resolvedPlatform = platform ?? (Platform.isIOS ? 'IOS' : 'ANDROID');
+    final resolvedDeviceId = deviceId ?? await SecureStorageService.getOrCreateDeviceId();
+
+    final payload = {
+      'fcm_token': cleanToken,
+      'platform': resolvedPlatform,
+      'device_id': resolvedDeviceId,
+      'app_version': appVersion,
+    };
+
+    try {
+      LoggerService.info('Syncing FCM token with backend ($resolvedPlatform, device: $resolvedDeviceId)...');
+      await ApiClient.instance.post(ApiConfig.fcmToken, data: payload);
+      LoggerService.info('FCM token successfully registered on AYO backend');
+      return true;
+    } catch (e) {
+      LoggerService.warning('Failed to sync FCM token with backend: $e');
+      return false;
+    }
+  }
+
+  /// Deactivates FCM registration token on user logout.
+  /// DELETE /api/v1/notifications/fcm-token
+  static Future<bool> deactivateFcmToken(String token) async {
+    final cleanToken = token.trim();
+    if (cleanToken.isEmpty) return false;
+
+    final payload = {
+      'fcm_token': cleanToken,
+    };
+
+    try {
+      LoggerService.info('Deactivating FCM token from backend on logout...');
+      await ApiClient.instance.delete(ApiConfig.fcmToken, data: payload);
+      LoggerService.info('FCM token successfully deactivated on AYO backend');
+      return true;
+    } catch (e) {
+      LoggerService.warning('Failed to deactivate FCM token on backend: $e');
+      return false;
+    }
+  }
+
+  /// Backwards-compatible alias for token registration
+  static Future<void> registerFcmToken(String token, String platform) async {
+    await syncFcmToken(token: token, platform: platform);
+  }
 
   /// `GET /notifications/mine` or fallback `GET /notifications`
   static Future<NotificationPage> list({int page = 1, int limit = 20}) async {

@@ -33,14 +33,27 @@ class _SignInScreenState extends State<SignInScreen> {
 
   void _routeAfterAuth() {
     AppImageCache.clear();
-    context.read<DashboardController>().reset();
-    context.read<ProfileController>().reset();
+    final auth = context.read<AuthController>();
+    final status = auth.onboardingStatus;
+
+    // Instant pre-seed so Dashboard renders at 0ms immediately without post-login shimmer lag
+    final dash = context.read<DashboardController>();
+    dash.seedInitialFromAuth(
+      user: auth.user,
+      hostProfile: auth.host,
+      onboarding: status,
+    );
+    dash.load(silent: true);
+
+    final profile = context.read<ProfileController>();
+    if (auth.host != null) {
+      profile.seedInitial(auth.host);
+      profile.load(silent: true);
+    }
+
     context.read<EarningsController>().reset();
     context.read<NotificationController>().reset();
     context.read<OnboardingController>().resetVehicleDraft();
-
-    final auth = context.read<AuthController>();
-    final status = auth.onboardingStatus;
 
     final hasProfile = (status?.profileCompleted == true) ||
         (status?.profile != null && status!.profile!.firstName.isNotEmpty) ||
