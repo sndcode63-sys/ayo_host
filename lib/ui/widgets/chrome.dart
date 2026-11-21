@@ -131,16 +131,18 @@ class AyoBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final bottomMargin = bottomInset > 0 ? (bottomInset > 20 ? bottomInset - 10 : bottomInset) : 12.0;
     return Container(
       margin: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        bottom: MediaQuery.of(context).padding.bottom + 12,
+        left: 20,
+        right: 20,
+        bottom: bottomMargin,
       ),
-      height: 68,
+      height: 60,
       decoration: BoxDecoration(
         color: AppColors.ink,
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.inkBorder),
         boxShadow: AppShadows.floating,
       ),

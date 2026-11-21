@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/services/secure_storage_service.dart';
 import '../../../core/services/toast_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -189,7 +190,7 @@ class DashboardScreen extends StatelessWidget {
                   _RedHeaderContainer(dash: dash),
 
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 120),
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 88),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -263,7 +264,7 @@ class DashboardScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                       ],
-                      SizedBox(height: MediaQuery.of(context).padding.bottom + 120),
+                      const SizedBox(height: 12),
                       ],
                     ),
                   ),
@@ -288,6 +289,29 @@ class _RedHeaderContainer extends StatefulWidget {
 class _RedHeaderContainerState extends State<_RedHeaderContainer> {
   String? _selectedCity;
   bool _isLocating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedCity();
+  }
+
+  Future<void> _loadSavedCity() async {
+    final saved = await SecureStorageService.getSelectedCity();
+    if (saved != null && saved.trim().isNotEmpty && mounted) {
+      setState(() {
+        _selectedCity = saved.trim();
+      });
+    }
+  }
+
+  Future<void> _updateCity(String city) async {
+    setState(() {
+      _selectedCity = city;
+    });
+    await SecureStorageService.saveSelectedCity(city);
+    ToastService.showSuccess('Host Location set to $city');
+  }
 
   Future<void> _detectGpsLocation() async {
     setState(() => _isLocating = true);
@@ -319,10 +343,7 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
                 : (place.administrativeArea ?? 'Location'));
 
         if (mounted) {
-          setState(() {
-            _selectedCity = city;
-          });
-          ToastService.showSuccess('Location detected: $city');
+          await _updateCity(city);
         }
       }
     } catch (e) {
@@ -335,92 +356,12 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
   void _showLocationPicker(String currentCity) {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Select Host Location',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.my_location_rounded, color: Color(0xFFFE001A)),
-                title: const Text('Use Current GPS Location'),
-                subtitle: const Text('Detect automatically from device sensor'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _detectGpsLocation();
-                },
-              ),
-              const Divider(),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 4),
-                child: Text('Popular Cities', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey)),
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  'Delhi NCR',
-                  'Mumbai',
-                  'Bengaluru',
-                  'Hyderabad',
-                  'Kolkata',
-                  'Pune',
-                  'Patna',
-                  'Chennai',
-                ].map((c) {
-                  final isSelected = c.toLowerCase() == currentCity.toLowerCase();
-                  return ChoiceChip(
-                    label: Text(c),
-                    selected: isSelected,
-                    selectedColor: const Color(0xFFFE001A),
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.white : const Color(0xFF1E2022),
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    ),
-                    onSelected: (_) {
-                      setState(() => _selectedCity = c);
-                      Navigator.pop(ctx);
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.edit_location_alt_rounded, color: Color(0xFF1E2022)),
-                title: const Text('Edit in Host Profile'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () async {
-                  final dashCtrl = context.read<DashboardController>();
-                  Navigator.pop(ctx);
-                  await Navigator.pushNamed(context, AccountDetailsScreen.route);
-                  if (mounted) dashCtrl.load();
-                },
-              ),
-            ],
-          ),
-        ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _LocationPickerModal(
+        currentCity: currentCity,
+        onSelectCity: (city) => _updateCity(city),
+        onDetectGps: _detectGpsLocation,
       ),
     );
   }
@@ -1155,6 +1096,277 @@ class _TripActionCard extends StatelessWidget {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LocationPickerModal extends StatefulWidget {
+  const _LocationPickerModal({
+    required this.currentCity,
+    required this.onSelectCity,
+    required this.onDetectGps,
+  });
+
+  final String currentCity;
+  final ValueChanged<String> onSelectCity;
+  final VoidCallback onDetectGps;
+
+  @override
+  State<_LocationPickerModal> createState() => _LocationPickerModalState();
+}
+
+class _LocationPickerModalState extends State<_LocationPickerModal> {
+  final _searchController = TextEditingController();
+  final _customInputController = TextEditingController();
+  String _query = '';
+  bool _showCustomInput = false;
+
+  static const List<String> _cities = [
+    'Delhi NCR', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Kolkata', 'Chennai',
+    'Pune', 'Ahmedabad', 'Jaipur', 'Surat', 'Lucknow', 'Kanpur', 'Nagpur',
+    'Indore', 'Thane', 'Bhopal', 'Visakhapatnam', 'Patna', 'Vadodara',
+    'Ghaziabad', 'Ludhiana', 'Agra', 'Nashik', 'Ranchi', 'Faridabad',
+    'Meerut', 'Rajkot', 'Varanasi', 'Srinagar', 'Aurangabad', 'Dhanbad',
+    'Amritsar', 'Navi Mumbai', 'Prayagraj', 'Howrah', 'Gwalior',
+    'Jabalpur', 'Coimbatore', 'Vijayawada', 'Jodhpur', 'Madurai', 'Raipur',
+    'Kota', 'Guwahati', 'Chandigarh', 'Dehradun', 'Noida', 'Gurgaon',
+    'Goa', 'Kochi', 'Thiruvananthapuram', 'Shimla', 'Jammu',
+  ];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _customInputController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = _cities.where((c) {
+      return c.toLowerCase().contains(_query.toLowerCase().trim());
+    }).toList();
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.82,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4.5,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  const Icon(Icons.location_on_rounded, color: Color(0xFFFE001A), size: 24),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Select Host Location',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Color(0xFF1E2022)),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 22),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Search Bar
+              Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F5F7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _query = val),
+                  decoration: InputDecoration(
+                    hintText: 'Search city or state in India...',
+                    hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF9EA3AE)),
+                    prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF9EA3AE), size: 20),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // GPS Button & Custom Input Toggle
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(context);
+                        widget.onDetectGps();
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFE001A).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFE001A).withValues(alpha: 0.25)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            Icon(Icons.my_location_rounded, color: Color(0xFFFE001A), size: 18),
+                            SizedBox(width: 6),
+                            Text(
+                              'Use GPS Location',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFFFE001A)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => _showCustomInput = !_showCustomInput);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F5F7),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFDCDFE4)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            Icon(Icons.edit_location_alt_rounded, color: Color(0xFF1E2022), size: 18),
+                            SizedBox(width: 6),
+                            Text(
+                              'Type Location / Map',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1E2022)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              if (_showCustomInput) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F5F7),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: TextField(
+                          controller: _customInputController,
+                          decoration: const InputDecoration(
+                            hintText: 'Enter custom address or city',
+                            hintStyle: TextStyle(fontSize: 13, color: Color(0xFF9EA3AE)),
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () {
+                        final custom = _customInputController.text.trim();
+                        if (custom.isNotEmpty) {
+                          Navigator.pop(context);
+                          widget.onSelectCity(custom);
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFE001A),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                      child: const Text('Set', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ],
+
+              const SizedBox(height: 14),
+              const Text(
+                'Available Cities in India',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF757575)),
+              ),
+              const SizedBox(height: 8),
+
+              // Scrollable Cities List
+              Expanded(
+                child: ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, idx) {
+                    final city = filtered[idx];
+                    final isSelected = city.toLowerCase() == widget.currentCity.toLowerCase();
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      leading: Icon(
+                        Icons.location_city_rounded,
+                        color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF9EA3AE),
+                        size: 20,
+                      ),
+                      title: Text(
+                        city,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF1E2022),
+                        ),
+                      ),
+                      trailing: isSelected
+                          ? const Icon(Icons.check_circle_rounded, color: Color(0xFFFE001A), size: 20)
+                          : const Icon(Icons.chevron_right_rounded, color: Color(0xFFDCDFE4), size: 18),
+                      onTap: () {
+                        Navigator.pop(context);
+                        widget.onSelectCity(city);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

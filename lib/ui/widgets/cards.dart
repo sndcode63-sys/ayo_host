@@ -10,6 +10,7 @@ class AppCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(18),
     this.margin,
+    this.width = double.infinity,
     this.color = AppColors.card,
     this.onTap,
   });
@@ -17,6 +18,7 @@ class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry? margin;
+  final double? width;
   final Color color;
   final VoidCallback? onTap;
 
@@ -24,6 +26,7 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.card);
     final card = Container(
+      width: width,
       margin: margin,
       decoration: BoxDecoration(
         color: color,

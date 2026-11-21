@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
-import '../../../core/services/toast_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/animation_utils.dart';
@@ -32,22 +30,6 @@ class MoreMenuScreen extends StatefulWidget {
 class _MoreMenuScreenState extends State<MoreMenuScreen> {
   bool pushNotifications = true;
   bool bookingAlerts = true;
-
-  void _showInfoDialog(String title, String message) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title, style: AppText.sectionTitle),
-        content: Text(message, style: AppText.body.copyWith(fontSize: 12)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
 
   void _showSupportDialog(SupportConfig? support) {
     final phone = support?.phone.trim() ?? '';
@@ -182,7 +164,7 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
 
     return SafeArea(
       child: ListView(
-        padding: EdgeInsets.fromLTRB(18, 12, 18, MediaQuery.of(context).padding.bottom + 120),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 88),
         children: [
           Row(
             children: [
@@ -386,24 +368,6 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
                 subtitle: 'Total, pending payout and trip earnings',
                 onTap: () => Navigator.pushNamed(context, EarningsScreen.route),
               ),
-              _MenuItem(
-                icon: Icons.receipt_long_outlined,
-                title: 'Earnings Statements & Invoices',
-                subtitle: 'Monthly PDF exports · GST/Tax ready',
-                onTap: () => _showInfoDialog(
-                  'Earnings Statements & Invoices',
-                  'Your monthly GST invoices and payout receipts are generated automatically at the end of each billing cycle.',
-                ),
-              ),
-              _MenuItem(
-                icon: Icons.lock_outline_rounded,
-                title: 'Security & Login',
-                subtitle: 'Phone OTP & 256-bit Token Encrypted',
-                onTap: () => _showInfoDialog(
-                  'Security & Login',
-                  'Your host account is secured with live Phone OTP and JWT token encryption.',
-                ),
-              ),
             ],
           ),
           // PREFERENCES SECTION
@@ -430,14 +394,6 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
           _MenuSection(
             title: 'EXPERIENCE & SUPPORT',
             items: [
-              _MenuItem(
-                icon: Icons.swap_horiz_rounded,
-                title: 'Switch to Guest Mode',
-                subtitle: 'Browse rentals & book for personal trips',
-                onTap: () {
-                  ToastService.showInfo('Switching to Ayo Guest Mode...');
-                },
-              ),
               _MenuItem(
                 icon: Icons.support_agent_rounded,
                 title: 'Host Support & Concierge',

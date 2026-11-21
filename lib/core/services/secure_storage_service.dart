@@ -44,6 +44,20 @@ class SecureStorageService {
     return await _storage.read(key: _userRoleKey);
   }
 
+  static const String _selectedCityKey = 'ayo_selected_city';
+
+  static Future<void> saveSelectedCity(String city) async {
+    await _storage.write(key: _selectedCityKey, value: city);
+  }
+
+  static Future<String?> getSelectedCity() async {
+    try {
+      return await _storage.read(key: _selectedCityKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static const String _deviceIdKey = 'ayo_device_uuid';
 
   /// Returns a persistent unique UUID for this device, generating and storing one if not present.

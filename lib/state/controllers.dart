@@ -308,8 +308,21 @@ class DashboardController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _isFetching = false;
+  DateTime? _lastFetchTime;
+
   /// Load dashboard data with full parallelization (0 sequential waits) and timeouts
-  Future<void> load({bool silent = false}) async {
+  Future<void> load({bool silent = false, bool force = false}) async {
+    // Prevent duplicate parallel requests and serve cached state instantly if requested recently
+    if (_isFetching) return;
+    final now = DateTime.now();
+    if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!) < const Duration(milliseconds: 2500)) {
+      return;
+    }
+
+    _isFetching = true;
+    _lastFetchTime = now;
+
     if (stats == null && !silent) {
       loading = true;
       notifyListeners();
@@ -385,7 +398,7 @@ class DashboardController extends ChangeNotifier {
         }),
         HostService.getEarnings().timeout(const Duration(seconds: 8)).catchError((e) {
           LoggerService.info('Earnings unavailable for dashboard: $e');
-          return null;
+          return const EarningsStats();
         }),
       ]);
 
@@ -443,6 +456,7 @@ class DashboardController extends ChangeNotifier {
     } catch (e) {
       error = e.toString();
     } finally {
+      _isFetching = false;
       loading = false;
       notifyListeners();
     }

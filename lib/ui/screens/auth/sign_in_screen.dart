@@ -387,8 +387,11 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
   final TextEditingController _masterOtpController = TextEditingController();
   final FocusNode _masterFocusNode = FocusNode();
   int _secondsRemaining = 30;
-  Timer? _timer;
+  Timer? _countdownTimer;
+  Timer? _clipboardPollTimer;
   String? _detectedClipboardOtp;
+  String? _lastSubmittedOtp;
+  bool _isVerifying = false;
 
   String? _errorMessage;
 
@@ -396,7 +399,7 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
   void initState() {
     super.initState();
     _startCountdown();
-    _checkClipboardForOtp();
+    _startClipboardListening();
 
     // Request autofocus after sheet opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -404,15 +407,29 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
     });
   }
 
-  Future<void> _checkClipboardForOtp() async {
+  void _startClipboardListening() {
+    _clipboardPollTimer?.cancel();
+    _clipboardPollTimer = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      _checkClipboardForOtp(autoSubmit: true);
+    });
+  }
+
+  Future<void> _checkClipboardForOtp({bool autoSubmit = false}) async {
+    if (!mounted || _isVerifying || _masterOtpController.text.length == 6) return;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final text = data?.text?.trim() ?? '';
       final match = RegExp(r'\b\d{6}\b').firstMatch(text);
       if (match != null && mounted) {
-        setState(() {
-          _detectedClipboardOtp = match.group(0);
-        });
+        final code = match.group(0)!;
+        if (_detectedClipboardOtp != code) {
+          setState(() {
+            _detectedClipboardOtp = code;
+          });
+        }
+        if (autoSubmit && code != _lastSubmittedOtp && _masterOtpController.text.length < 6) {
+          _applyOtp(code);
+        }
       }
     } catch (_) {}
   }
@@ -429,8 +446,8 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
 
   void _startCountdown() {
     _secondsRemaining = 30;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+    _countdownTimer?.cancel();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_secondsRemaining > 0) {
         if (mounted) setState(() => _secondsRemaining--);
       } else {
@@ -441,7 +458,8 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _countdownTimer?.cancel();
+    _clipboardPollTimer?.cancel();
     _masterOtpController.dispose();
     _masterFocusNode.dispose();
     super.dispose();
@@ -459,6 +477,10 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
       return;
     }
 
+    if (_isVerifying) return;
+    _isVerifying = true;
+    _lastSubmittedOtp = code;
+
     setState(() {
       _errorMessage = null;
     });
@@ -466,7 +488,10 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
     final auth = context.read<AuthController>();
     final verified = await auth.verifyOtpCode(code);
 
-    if (!mounted) return;
+    if (!mounted) {
+      _isVerifying = false;
+      return;
+    }
 
     if (verified) {
       try {
@@ -474,6 +499,7 @@ class _OtpBottomSheetContentState extends State<_OtpBottomSheetContent> {
       } catch (_) {}
       widget.onSuccess();
     } else {
+      _isVerifying = false;
       final rawErr = auth.error ?? '';
       String displayMsg = 'Invalid OTP code. Please check and retry.';
       if (rawErr.contains('already registered as a Customer') ||

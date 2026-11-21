@@ -26,6 +26,16 @@ class _FleetScreenState extends State<FleetScreen> {
   String _filter = 'ALL'; // ALL / ACTIVE / PENDING_REVIEW / DRAFT
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<DashboardController>().load(force: true, silent: true);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final dash = context.watch<DashboardController>();
     final allVehicles = dash.vehicles;
@@ -146,7 +156,7 @@ class _FleetScreenState extends State<FleetScreen> {
                             ),
                           )
                         : ListView.separated(
-                            padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(context).padding.bottom + 120),
+                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 88),
                             itemCount: filteredVehicles.length,
                             separatorBuilder: (context, index) =>
                                 const SizedBox(height: 12),

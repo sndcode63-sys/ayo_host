@@ -116,6 +116,22 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     );
   }
 
+  void _showStateSearchModal(BuildContext context, OnboardingController ob) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _StateSearchModalContent(
+        currentState: ob.plateState,
+        onSelectState: (s) {
+          setState(() {
+            ob.plateState = s;
+          });
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ob = context.watch<OnboardingController>();
@@ -460,12 +476,18 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 3,
-                  child: AppDropdownField(
-                    label: 'Registration State',
-                    value: ob.plateState.isEmpty ? null : ob.plateState,
-                    hint: 'Select State (e.g. DL, MH, KA)',
-                    items: OnboardingController.allIndianStates,
-                    onChanged: (v) => ob.plateState = v ?? '',
+                  child: InkWell(
+                    onTap: () => _showStateSearchModal(context, ob),
+                    child: IgnorePointer(
+                      child: AppTextField(
+                        label: 'Registration State',
+                        hint: 'Select State (e.g. DL, MH, KA)',
+                        controller: TextEditingController(
+                          text: ob.plateState.isEmpty ? '' : ob.plateState,
+                        ),
+                        suffix: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.textMuted, size: 24),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -705,6 +727,149 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StateSearchModalContent extends StatefulWidget {
+  const _StateSearchModalContent({
+    required this.currentState,
+    required this.onSelectState,
+  });
+
+  final String currentState;
+  final ValueChanged<String> onSelectState;
+
+  @override
+  State<_StateSearchModalContent> createState() => _StateSearchModalContentState();
+}
+
+class _StateSearchModalContentState extends State<_StateSearchModalContent> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = OnboardingController.allIndianStates.where((s) {
+      return s.toLowerCase().contains(_query.toLowerCase().trim());
+    }).toList();
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.78,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4.5,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  const Icon(Icons.map_rounded, color: AppColors.primary, size: 22),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Select Registration State',
+                    style: AppText.sectionTitle.copyWith(fontSize: 18),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 22),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Search Bar
+              Container(
+                height: 48,
+                decoration: BoxDecoration(
+                  color: AppColors.fieldMuted,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.fieldBorder),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _query = val),
+                  decoration: InputDecoration(
+                    hintText: 'Search State or Code (e.g. MH, DL, KA)...',
+                    hintStyle: AppText.body.copyWith(fontSize: 13, color: AppColors.textMuted),
+                    prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textMuted, size: 20),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // States List
+              Expanded(
+                child: ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, idx) {
+                    final state = filtered[idx];
+                    final isSelected = state.toLowerCase() == widget.currentState.toLowerCase();
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      leading: Icon(
+                        Icons.verified_rounded,
+                        color: isSelected ? AppColors.primary : AppColors.textMuted,
+                        size: 20,
+                      ),
+                      title: Text(
+                        state,
+                        style: AppText.body.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                        ),
+                      ),
+                      trailing: isSelected
+                          ? const Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20)
+                          : const Icon(Icons.chevron_right_rounded, color: AppColors.cardBorder, size: 18),
+                      onTap: () {
+                        Navigator.pop(context);
+                        widget.onSelectState(state);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

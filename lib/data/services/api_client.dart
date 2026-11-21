@@ -268,15 +268,18 @@ class _ErrorInterceptor extends Interceptor {
     final statusCode = err.response?.statusCode;
     final errCode = err.response?.data is Map ? (err.response!.data['error']?['code']?.toString() ?? '') : '';
 
-    // Do not show alarming generic error toast on 402 Payment Required or listing fee requirement;
-    // caller UI gracefully opens the payment checkout sheet.
+    // Do not show alarming error toasts on 402 Payment Required, 401 background auth,
+    // or 429 Rate Limit ("Too many requests, slow down"); caller UI handles these silently.
     final isListingFee = statusCode == 402 ||
         errCode == 'LISTING_FEE_REQUIRED' ||
         errorMessage.toLowerCase().contains('listing fee');
     final isUnauthorized = statusCode == 401;
+    final isRateLimit = statusCode == 429 ||
+        errorMessage.toLowerCase().contains('too many requests') ||
+        errorMessage.toLowerCase().contains('slow down');
 
-    // Never show alarming toasts for background 401s or 402 listing fees:
-    if (!isListingFee && !isUnauthorized) {
+    // Never show alarming toasts for background rate limits, 401s, or 402 listing fees:
+    if (!isListingFee && !isUnauthorized && !isRateLimit) {
       ToastService.showError(errorMessage);
     }
 

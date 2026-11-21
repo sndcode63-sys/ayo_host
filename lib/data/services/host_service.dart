@@ -516,44 +516,41 @@ class HostService {
       final query = (status == null || status == 'all') ? null : {'status': status};
       final vehicleMap = <String, Map<String, dynamic>>{};
 
-      // 1) Fetch full inventory from /vehicles/mine (contains ALL: DRAFT, PENDING_REVIEW, ACTIVE)
-      try {
-        final resMine = await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
-        LoggerService.info('Raw GET /vehicles/mine response: $resMine');
-        final rawMine = resMine['data'] ?? resMine;
-        List listMine = [];
-        if (rawMine is List) {
-          listMine = rawMine;
-        } else if (rawMine is Map) {
-          listMine = (rawMine['items'] ?? rawMine['vehicles'] ?? rawMine['cars'] ?? rawMine['fleet']) as List? ?? [];
+      void extractVehiclesIntoMap(dynamic rawData) {
+        if (rawData == null) return;
+        List itemsList = [];
+        if (rawData is List) {
+          itemsList = rawData;
+        } else if (rawData is Map) {
+          final innerData = rawData['data'];
+          if (innerData is List) {
+            itemsList = innerData;
+          } else if (innerData is Map) {
+            itemsList = (innerData['items'] ?? innerData['vehicles'] ?? innerData['cars'] ?? innerData['fleet'] ?? innerData['my_vehicles']) as List? ?? [];
+          } else {
+            itemsList = (rawData['items'] ?? rawData['vehicles'] ?? rawData['cars'] ?? rawData['fleet'] ?? rawData['my_vehicles'] ?? rawData['results']) as List? ?? [];
+          }
         }
-        for (final item in listMine) {
+        for (final item in itemsList) {
           if (item is Map) {
-            final id = item['id']?.toString() ?? '';
+            final id = (item['id'] ?? item['_id'] ?? item['vehicle_id'])?.toString() ?? '';
             if (id.isNotEmpty) {
               vehicleMap[id] = Map<String, dynamic>.from(item);
             }
           }
         }
+      }
+
+      // 1) Fetch full inventory from /vehicles/mine (contains ALL: DRAFT, PENDING_REVIEW, ACTIVE)
+      try {
+        final resMine = await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
+        LoggerService.info('Raw GET /vehicles/mine response: $resMine');
+        extractVehiclesIntoMap(resMine['data'] ?? resMine);
       } catch (e) {
         LoggerService.info('/vehicles/mine query failed: $e, trying /vehicles/my fallback');
         try {
           final resMy = await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
-          final rawMy = resMy['data'] ?? resMy;
-          List listMy = [];
-          if (rawMy is List) {
-            listMy = rawMy;
-          } else if (rawMy is Map) {
-            listMy = (rawMy['items'] ?? rawMy['vehicles'] ?? rawMy['cars'] ?? rawMy['fleet']) as List? ?? [];
-          }
-          for (final item in listMy) {
-            if (item is Map) {
-              final id = item['id']?.toString() ?? '';
-              if (id.isNotEmpty) {
-                vehicleMap[id] = Map<String, dynamic>.from(item);
-              }
-            }
-          }
+          extractVehiclesIntoMap(resMy['data'] ?? resMy);
         } catch (_) {}
       }
 
