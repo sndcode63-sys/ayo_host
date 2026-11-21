@@ -9,6 +9,7 @@ import '../../../core/services/logger_service.dart';
 import '../../../core/services/plate_detector_service.dart';
 import '../../../core/services/razorpay_service.dart';
 import '../../../core/services/toast_service.dart';
+import '../../../core/services/vehicle_image _validator.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/animation_utils.dart';
@@ -42,11 +43,11 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
   }
 
   Future<void> _pickAndUploadPhoto(
-    BuildContext context, {
-    String? slot,
-    String? slotName,
-    ImageSource source = ImageSource.gallery,
-  }) async {
+      BuildContext context, {
+        String? slot,
+        String? slotName,
+        ImageSource source = ImageSource.gallery,
+      }) async {
     final picker = ImagePicker();
     final XFile? picked = await picker.pickImage(
       source: source,
@@ -90,6 +91,28 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     final isInterior = slot == 'INTERIOR' || slot == 'INTERIOR_REAR';
     final isPlateMandatory = slot == 'FRONT' || slot == 'REAR';
     final isSideAngle = slot == 'FRONT_LEFT' || slot == 'REAR_RIGHT';
+
+    // Step 1.5: Vehicle gate (Zoomcar-style) - EVERY photo (exterior, interior, additional)
+    // must really show a car / bike, otherwise it is rejected and never uploaded.
+    final isBikeListing = this.context.read<OnboardingController>().isBike;
+    _showAnalyzingDialog('Checking photo...', 'Making sure this is a ${isBikeListing ? "bike" : "car"} photo');
+    final verdict = await VehicleImageValidator.instance.validate(
+      finalFile,
+      isBike: isBikeListing,
+      interior: isInterior,
+    );
+    if (mounted) Navigator.of(this.context, rootNavigator: true).pop(); // close checking dialog
+    if (!verdict.ok) {
+      if (mounted) {
+        _showNotVehicleSheet(
+          this.context,
+          verdict: verdict,
+          slot: slot,
+          slotName: slotName,
+        );
+      }
+      return; // REJECTED! Do not upload.
+    }
 
     if (!isInterior) {
       // Show analyzing dialog
@@ -187,12 +210,124 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     await this.context.read<OnboardingController>().uploadVehiclePhoto(finalFile, slot: slot);
   }
 
+  void _showAnalyzingDialog(String title, String subtitle) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: Dialog(
+          backgroundColor: const Color(0xFF1E1C24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2.5),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 3),
+                      Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showNotVehicleSheet(
+      BuildContext context, {
+        required VehicleVerdict verdict,
+        required String? slot,
+        required String? slotName,
+      }) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+        decoration: const BoxDecoration(
+          color: Color(0xFF1E1C24),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Center(
+                child: Icon(Icons.no_photography_rounded, color: Color(0xFFEF4444), size: 32),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              verdict.title.isEmpty ? 'Photo Rejected' : verdict.title,
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              verdict.message,
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 12.5, height: 1.4),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                label: const Text(
+                  'Retake / Choose Another Photo',
+                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showAddPhotoOptions(this.context, slot: slot, slotName: slotName);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showPlateRejectedSheet(
-    BuildContext context, {
-    required File file,
-    required String? slot,
-    required String? slotName,
-  }) {
+      BuildContext context, {
+        required File file,
+        required String? slot,
+        required String? slotName,
+      }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -373,63 +508,9 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                   },
                 ),
               ),
-              const Divider(),
-              Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.primarySoft,
-                    child: Icon(Icons.link_rounded, color: AppColors.primary),
-                  ),
-                  title: const Text('Paste Direct Image URL'),
-                  subtitle: const Text('Enter GCS / HTTPS URL'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _showUrlInputDialog(context, slot: slot);
-                  },
-                ),
-              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  void _showUrlInputDialog(BuildContext context, {String? slot}) {
-    final urlController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Image URL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Enter direct image URL for your car:', style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 10),
-            AppTextField(
-              hint: 'https://storage.googleapis.com/ayo-rentals/.../car.jpg',
-              controller: urlController,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () {
-              final url = urlController.text.trim();
-              if (url.isNotEmpty) {
-                context.read<OnboardingController>().addPhotoUrl(url, slot: slot);
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Add Photo', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
   }
@@ -717,7 +798,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
             feePaise = ctrl.submitResult!.amountPaise;
           } else {
             try {
-              feePaise = (await HostService.getListingFee()).feePaise;
+              feePaise = await HostService.getListingFeePaiseForVehicle(ctrl.createdVehicleId, fallbackType: ctrl.vehicleType);
             } catch (_) {
               feePaise = 0; // real amount comes from the payment order below
             }
@@ -734,7 +815,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
 
       ToastService.showSuccess('Vehicle submitted for review! Check fleet status on Dashboard.');
       ctrl.resetVehicleDraft();
-      await dashCtrl.load();
+      await dashCtrl.load(force: true);
       if (!mounted) return;
       Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
     } else {
@@ -809,7 +890,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                 if (subRes.success || subRes.listingFeeRequired == false) {
                   ToastService.showSuccess('Vehicle submitted for admin review!');
                   ctrl.resetVehicleDraft();
-                  await dashCtrl.load();
+                  await dashCtrl.load(force: true);
                   if (mounted) {
                     nav.pushNamedAndRemoveUntil(MainShell.route, (r) => false);
                   }
@@ -840,11 +921,11 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
   }
 
   Future<void> _triggerRazorpayFeePayment(
-    String vehicleId,
-    int amountPaise,
-    AuthController authCtrl,
-    DashboardController dashCtrl,
-  ) async {
+      String vehicleId,
+      int amountPaise,
+      AuthController authCtrl,
+      DashboardController dashCtrl,
+      ) async {
     final ctrl = context.read<OnboardingController>();
 
     try {
@@ -858,7 +939,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
       }
       if (activeAmount <= 0) {
         try {
-          activeAmount = (await HostService.getListingFee()).feePaise;
+          activeAmount = await HostService.getListingFeePaiseForVehicle(vehicleId, fallbackType: ctrl.vehicleType);
         } catch (_) {}
       }
 
@@ -869,7 +950,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
         if (feeOrder.bypassed) {
           ToastService.showSuccess('Listing fee waived! Vehicle submitted for admin review.');
           ctrl.resetVehicleDraft();
-          await dashCtrl.load();
+          await dashCtrl.load(force: true);
           if (mounted) {
             Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
           }
@@ -888,8 +969,8 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
       final resolvedKeyId = activeKeyId.isNotEmpty
           ? activeKeyId
           : (dashCtrl.paymentsConfig?.keyId.isNotEmpty == true
-              ? dashCtrl.paymentsConfig!.keyId
-              : '');
+          ? dashCtrl.paymentsConfig!.keyId
+          : '');
 
       if (resolvedKeyId.isEmpty) {
         ToastService.showError('Payment gateway key is not configured on the server.');
@@ -918,7 +999,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
             if (mounted) {
               ToastService.showSuccess('Listing fee paid! Vehicle submitted for admin review.');
               ctrl.resetVehicleDraft();
-              await dashCtrl.load();
+              await dashCtrl.load(force: true);
               if (mounted) {
                 Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
               }
@@ -1182,7 +1263,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                             onTap: () => _confirmDeletePhoto(
                               context,
                               'Additional Photo',
-                              () => ob.removeAdditionalPhoto(index),
+                                  () => ob.removeAdditionalPhoto(index),
                             ),
                             child: Container(
                               padding: const EdgeInsets.all(3),
@@ -1231,10 +1312,10 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                         docType == 'RC'
                             ? Icons.badge_outlined
                             : docType == 'DL'
-                                ? Icons.credit_card_rounded
-                                : docType == 'INSURANCE'
-                                    ? Icons.shield_outlined
-                                    : Icons.cloud_outlined,
+                            ? Icons.credit_card_rounded
+                            : docType == 'INSURANCE'
+                            ? Icons.shield_outlined
+                            : Icons.cloud_outlined,
                         color: ob.uploadedDocUrls.containsKey(docType)
                             ? AppColors.success
                             : AppColors.primary,
@@ -1249,10 +1330,10 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                               docType == 'RC'
                                   ? 'Registration Certificate (RC)'
                                   : docType == 'DL'
-                                      ? 'Commercial Driving License'
-                                      : docType == 'INSURANCE'
-                                          ? 'Commercial Vehicle Insurance'
-                                          : 'Pollution Under Control (PUC)',
+                                  ? 'Commercial Driving License'
+                                  : docType == 'INSURANCE'
+                                  ? 'Commercial Vehicle Insurance'
+                                  : 'Pollution Under Control (PUC)',
                               style: AppText.sectionTitle.copyWith(fontSize: 12),
                             ),
                             Text(

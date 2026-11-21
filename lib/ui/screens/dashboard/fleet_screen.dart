@@ -111,64 +111,78 @@ class _FleetScreenState extends State<FleetScreen> {
             child: dash.loading && allVehicles.isEmpty
                 ? const FleetShimmer()
                 : RefreshIndicator(
-                    color: AppColors.primary,
-                    onRefresh: () => context.read<DashboardController>().load(),
-                    child: filteredVehicles.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.directions_car_outlined,
-                                      size: 64, color: AppColors.textMuted),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    _filter == 'ALL'
-                                        ? 'No vehicles listed yet'
-                                        : 'No vehicles in $_filter',
-                                    style: AppText.sectionTitle,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Start earning with your vehicle by listing it on AYO platform.',
-                                    textAlign: TextAlign.center,
-                                    style: AppText.body.copyWith(fontSize: 12),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  ElevatedButton.icon(
-                                    onPressed: () {
-                                      context.read<OnboardingController>().resetVehicleDraft();
-                                      Navigator.pushNamed(context, VehicleDetailsScreen.route);
-                                    },
-                                    icon: const Icon(Icons.add_rounded),
-                                    label: const Text('Add Vehicle'),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.primary,
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 88),
-                            itemCount: filteredVehicles.length,
-                            separatorBuilder: (context, index) =>
-                                const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final v = filteredVehicles[index];
-                              return FadeSlideIn(
-                                delay: Duration(milliseconds: 40 * index.clamp(0, 8)),
-                                child: _FleetCard(vehicle: v),
-                              );
-                            },
+              color: AppColors.primary,
+              onRefresh: () => context.read<DashboardController>().load(),
+              child: filteredVehicles.isEmpty
+                  ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.directions_car_outlined,
+                          size: 64, color: AppColors.textMuted),
+                      const SizedBox(height: 16),
+                      Text(
+                        dash.vehiclesLoadFailed
+                            ? "Couldn't load your vehicles"
+                            : (_filter == 'ALL'
+                            ? 'No vehicles listed yet'
+                            : 'No vehicles in $_filter'),
+                        style: AppText.sectionTitle,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        dash.vehiclesLoadFailed
+                            ? 'Network is slow or the server did not respond. Tap Retry.'
+                            : 'Start earning with your vehicle by listing it on AYO platform.',
+                        textAlign: TextAlign.center,
+                        style: AppText.body.copyWith(fontSize: 12),
+                      ),
+                      const SizedBox(height: 20),
+                      if (dash.vehiclesLoadFailed) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => context
+                              .read<DashboardController>()
+                              .load(force: true),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Retry'),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          context.read<OnboardingController>().resetVehicleDraft();
+                          Navigator.pushNamed(context, VehicleDetailsScreen.route);
+                        },
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Add Vehicle'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+              )
+                  : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 88),
+                itemCount: filteredVehicles.length,
+                separatorBuilder: (context, index) =>
+                const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  final v = filteredVehicles[index];
+                  return FadeSlideIn(
+                    delay: Duration(milliseconds: 40 * index.clamp(0, 8)),
+                    child: _FleetCard(vehicle: v),
+                  );
+                },
+              ),
+            ),
           ),
         ],
       ),
@@ -355,7 +369,7 @@ class _AutoSlideVehicleImageCarouselState extends State<AutoSlideVehicleImageCar
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(
                   photos.length,
-                  (index) => AnimatedContainer(
+                      (index) => AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
                     margin: const EdgeInsets.symmetric(horizontal: 3),
                     width: _currentPage == index ? 16 : 6,
@@ -472,8 +486,8 @@ class _FleetCard extends StatelessWidget {
                           vehicle.status == 'ACTIVE'
                               ? '🟢 Live on Catalog'
                               : vehicle.status == 'PENDING_REVIEW'
-                                  ? '⏳ Under Admin Review'
-                                  : '📝 Tap to View Documents',
+                              ? '⏳ Under Admin Review'
+                              : '📝 Tap to View Documents',
                           style: AppText.body.copyWith(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,

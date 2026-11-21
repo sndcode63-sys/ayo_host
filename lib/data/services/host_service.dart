@@ -411,7 +411,7 @@ class HostService {
       );
 
       final verificationResponse =
-          UpiVerificationResponse.fromJson(response['data'] ?? {});
+      UpiVerificationResponse.fromJson(response['data'] ?? {});
 
       if (verificationResponse.valid) {
         ToastService.showSuccess(
@@ -486,7 +486,7 @@ class HostService {
       LoggerService.info('Fetching onboarding status');
 
       final response =
-          await ApiClient.instance.get(ApiConfig.onboardingStatus);
+      await ApiClient.instance.get(ApiConfig.onboardingStatus);
 
       final status = OnboardingStatus.fromJson(
         (response['data'] is Map<String, dynamic>) ? response['data'] : {},
@@ -511,97 +511,143 @@ class HostService {
 
   /// Fetches all vehicles for the host by merging the complete list from
   /// `/vehicles/mine` (or `/vehicles/my`) with the live IoT/fleet status from `/vehicles/host/my-cars`.
+  ///
+  /// IMPORTANT: this THROWS when no source could be reached, so callers can keep the
+  /// previously loaded list instead of wiping the UI with an empty list.
   static Future<List<Vehicle>> getMyVehicles({String? status}) async {
+    final query = (status == null || status == 'all') ? null : {'status': status};
+    final vehicleMap = <String, Map<String, dynamic>>{};
+    var anySourceSucceeded = false;
+    Object? lastError;
+
+    String idOf(Map item) =>
+        (item['id'] ?? item['_id'] ?? item['vehicle_id'])?.toString() ?? '';
+
+    List<dynamic> listFrom(dynamic v) {
+      if (v is List) return v;
+      if (v is Map) {
+        for (final k in const [
+          'items', 'vehicles', 'cars', 'fleet', 'my_vehicles', 'results', 'data'
+        ]) {
+          final inner = v[k];
+          if (inner is List) return inner;
+          if (inner is Map) {
+            final nested = listFrom(inner);
+            if (nested.isNotEmpty) return nested;
+          }
+        }
+      }
+      return const [];
+    }
+
+    void addAllToMap(List<dynamic> items) {
+      for (final item in items) {
+        if (item is Map) {
+          final id = idOf(item);
+          if (id.isEmpty) continue;
+          final m = Map<String, dynamic>.from(item);
+          m['id'] = id; // normalise id so Vehicle.fromJson always sees it
+          vehicleMap[id] = m;
+        }
+      }
+    }
+
+    // my-cars gives live IoT data. Never let it overwrite good values with nulls / empty
+    // lists, and never let it overwrite lifecycle status (DRAFT / PENDING_REVIEW / REJECTED).
+    void mergeLive(Map<String, dynamic> base, Map<String, dynamic> extra) {
+      const operational = {'ACTIVE', 'ON_TRIP', 'PAUSED'};
+      extra.forEach((k, v) {
+        if (v == null) return;
+        if (k == 'id') return;
+        if (k == 'status') {
+          final baseStatus = base['status']?.toString().toUpperCase();
+          final newStatus = v.toString().toUpperCase();
+          if (baseStatus == null ||
+              (operational.contains(baseStatus) && operational.contains(newStatus))) {
+            base['status'] = v;
+          }
+          return;
+        }
+        if (v is List && v.isEmpty && base[k] is List && (base[k] as List).isNotEmpty) return;
+        base[k] = v;
+      });
+    }
+
+    // 1) Full inventory from /vehicles/mine (ALL: DRAFT, PENDING_REVIEW, ACTIVE ...)
     try {
-      final query = (status == null || status == 'all') ? null : {'status': status};
-      final vehicleMap = <String, Map<String, dynamic>>{};
-
-      void extractVehiclesIntoMap(dynamic rawData) {
-        if (rawData == null) return;
-        List itemsList = [];
-        if (rawData is List) {
-          itemsList = rawData;
-        } else if (rawData is Map) {
-          final innerData = rawData['data'];
-          if (innerData is List) {
-            itemsList = innerData;
-          } else if (innerData is Map) {
-            itemsList = (innerData['items'] ?? innerData['vehicles'] ?? innerData['cars'] ?? innerData['fleet'] ?? innerData['my_vehicles']) as List? ?? [];
-          } else {
-            itemsList = (rawData['items'] ?? rawData['vehicles'] ?? rawData['cars'] ?? rawData['fleet'] ?? rawData['my_vehicles'] ?? rawData['results']) as List? ?? [];
-          }
-        }
-        for (final item in itemsList) {
-          if (item is Map) {
-            final id = (item['id'] ?? item['_id'] ?? item['vehicle_id'])?.toString() ?? '';
-            if (id.isNotEmpty) {
-              vehicleMap[id] = Map<String, dynamic>.from(item);
-            }
-          }
-        }
-      }
-
-      // 1) Fetch full inventory from /vehicles/mine (contains ALL: DRAFT, PENDING_REVIEW, ACTIVE)
+      final resMine =
+      await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
+      LoggerService.info('Raw GET /vehicles/mine response: $resMine');
+      addAllToMap(listFrom(resMine));
+      anySourceSucceeded = true;
+    } catch (e) {
+      lastError = e;
+      LoggerService.info('/vehicles/mine failed: $e, trying /vehicles/my fallback');
       try {
-        final resMine = await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
-        LoggerService.info('Raw GET /vehicles/mine response: $resMine');
-        extractVehiclesIntoMap(resMine['data'] ?? resMine);
-      } catch (e) {
-        LoggerService.info('/vehicles/mine query failed: $e, trying /vehicles/my fallback');
-        try {
-          final resMy = await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
-          extractVehiclesIntoMap(resMy['data'] ?? resMy);
-        } catch (_) {}
+        final resMy =
+        await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
+        addAllToMap(listFrom(resMy));
+        anySourceSucceeded = true;
+      } catch (e2) {
+        lastError = e2;
       }
+    }
 
-      // 2) Enrich with IoT / Primary Car data from /vehicles/host/my-cars
-      try {
-        final res = await ApiClient.instance.get(ApiConfig.vehiclesHostMyCars);
-        LoggerService.info('Raw GET /vehicles/host/my-cars response: $res');
-        final raw = (res['data'] is Map ? res['data'] : res) as Map;
-        final myCarsList = <Map<String, dynamic>>[];
-        if (raw['primary_car'] is Map) {
-          myCarsList.add(Map<String, dynamic>.from(raw['primary_car'] as Map));
-        }
-        final carsList = raw['cars'] is List
-            ? raw['cars'] as List
-            : (raw['fleet'] is List
-                ? raw['fleet'] as List
-                : (raw['items'] is List
-                    ? raw['items'] as List
-                    : (raw['vehicles'] is List ? raw['vehicles'] as List : [])));
-        for (final e in carsList) {
-          if (e is Map) myCarsList.add(Map<String, dynamic>.from(e));
-        }
-
-        for (final car in myCarsList) {
-          final id = car['id']?.toString() ?? '';
-          if (id.isNotEmpty) {
-            if (vehicleMap.containsKey(id)) {
-              vehicleMap[id]!.addAll(car);
-            } else {
-              vehicleMap[id] = car;
-            }
-          }
-        }
-      } catch (e) {
-        LoggerService.info('my-cars route enrich failed: $e');
+    // 2) Enrich with IoT / primary car data from /vehicles/host/my-cars
+    try {
+      final res = await ApiClient.instance.get(ApiConfig.vehiclesHostMyCars);
+      LoggerService.info('Raw GET /vehicles/host/my-cars response: $res');
+      final raw = (res['data'] is Map ? res['data'] : res) as Map;
+      final myCarsList = <Map<String, dynamic>>[];
+      if (raw['primary_car'] is Map) {
+        myCarsList.add(Map<String, dynamic>.from(raw['primary_car'] as Map));
       }
+      for (final e in listFrom(raw)) {
+        if (e is Map) myCarsList.add(Map<String, dynamic>.from(e));
+      }
+      for (final car in myCarsList) {
+        final id = idOf(car);
+        if (id.isEmpty) continue;
+        car['id'] = id;
+        if (vehicleMap.containsKey(id)) {
+          mergeLive(vehicleMap[id]!, car);
+        } else {
+          vehicleMap[id] = car;
+        }
+      }
+      anySourceSucceeded = true;
+    } catch (e) {
+      lastError ??= e;
+      LoggerService.info('my-cars route enrich failed: $e');
+    }
 
-      // 3) Hydrate full details (photos list, hourly rate) for vehicles from /vehicles/:id
-      await Future.wait(vehicleMap.keys.map((id) async {
+    if (!anySourceSucceeded) {
+      LoggerService.error('Failed to fetch host vehicles', error: lastError);
+      throw lastError ?? Exception('Could not load vehicles');
+    }
+
+    // 3) Hydrate photos / hourly rate from /vehicles/:id. Bounded to 5s overall so a slow
+    //    detail call can never block (or blank) the whole fleet list.
+    try {
+      await Future.wait<void>(vehicleMap.keys.map<Future<void>>((id) async {
         try {
           final existing = vehicleMap[id]!;
           final existingPhotos = existing['photos'];
-          final existingHourly = existing['hourly_rate'];
-          if (existingPhotos == null || (existingPhotos is List && existingPhotos.isEmpty) || existingHourly == null) {
+          final hasPhotos = (existingPhotos is List && existingPhotos.isNotEmpty) ||
+              existing['cover_photo_url'] != null ||
+              existing['photo_categories'] is Map;
+          final hasHourly =
+              existing['hourly_rate'] != null || existing['hourly_rate_inr'] != null;
+          if (!hasPhotos || !hasHourly) {
             final detailed = await getVehicleById(id);
             if (detailed != null) {
-              if (detailed.photos.isNotEmpty) {
+              if (detailed.photos.isNotEmpty && !hasPhotos) {
                 existing['photos'] = detailed.photos;
               }
               if (detailed.hourlyRate > 0) {
-                existing['hourly_rate'] = detailed.hourlyRate;
+                // detailed.hourlyRate is already in INR -> use the *_inr key
+                // (the plain `hourly_rate` key is parsed as paise and would show ₹1.5)
+                existing['hourly_rate_inr'] = detailed.hourlyRate;
               }
               if (detailed.imageUrl != null && existing['cover_photo_url'] == null) {
                 existing['cover_photo_url'] = detailed.imageUrl;
@@ -609,26 +655,48 @@ class HostService {
             }
           }
         } catch (_) {}
-      }));
+      })).timeout(const Duration(seconds: 5), onTimeout: () => <void>[]);
+    } catch (_) {}
 
-      var list = vehicleMap.values.map(Vehicle.fromJson).toList();
-      if (query != null && status != null) {
-        final want = status.toUpperCase();
-        list = list.where((v) => v.status.toUpperCase() == want).toList();
+    // 4) Parse each vehicle on its own: ONE bad record must not hide all the others.
+    final list = <Vehicle>[];
+    for (final m in vehicleMap.values) {
+      try {
+        list.add(Vehicle.fromJson(m));
+      } catch (e) {
+        LoggerService.error('Skipping unparsable vehicle ${m['id']}', error: e);
       }
-      return list;
-    } catch (e) {
-      LoggerService.error('Failed to fetch host vehicles', error: e);
-      return [];
     }
+
+    if (query != null && status != null) {
+      final want = status.toUpperCase();
+      return list.where((v) => v.status.toUpperCase() == want).toList();
+    }
+    return list;
   }
 
   static Future<Map<String, dynamic>> createVehicle(Map<String, dynamic> data) async {
     try {
       LoggerService.info('Creating vehicle listing: ${data['make']} ${data['model']}');
       final response = await ApiClient.instance.post(ApiConfig.vehicles, data: data);
-      ToastService.showSuccess('Vehicle submitted for review!');
-      return response['data'] as Map<String, dynamic>;
+
+      Map<String, dynamic> asMap(dynamic v) =>
+          v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+      var created = asMap(response['data']);
+      if (created['vehicle'] is Map) {
+        created = {...created, ...asMap(created['vehicle'])};
+      }
+      if (created['id'] == null) {
+        final alt = created['_id'] ??
+            created['vehicle_id'] ??
+            response['id'] ??
+            response['vehicle_id'];
+        if (alt != null) created['id'] = alt;
+      }
+      // NOTE: no success toast here - the vehicle is only a DRAFT at this point.
+      // The "submitted for review" message is shown after the submit step succeeds.
+      return created;
     } catch (e) {
       LoggerService.error('Failed to create vehicle', error: e);
       rethrow;
@@ -821,11 +889,11 @@ class HostService {
   }
 
   static Future<Map<String, dynamic>> verifyListingFeePayment(
-    String vehicleId, {
-    required String orderId,
-    required String paymentId,
-    required String signature,
-  }) async {
+      String vehicleId, {
+        required String orderId,
+        required String paymentId,
+        required String signature,
+      }) async {
     try {
       LoggerService.info('Verifying listing fee payment for vehicle: $vehicleId');
       Map<String, dynamic> response;
@@ -918,10 +986,10 @@ class HostService {
               (resData['listing_fee'] is Map ? resData['listing_fee'] as Map<String, dynamic> : null) ??
               {};
           final rawOrderId = (payment['order_id'] ??
-                  payment['razorpay_order_id'] ??
-                  err['order_id'] ??
-                  resData['order_id'] ??
-                  '')
+              payment['razorpay_order_id'] ??
+              err['order_id'] ??
+              resData['order_id'] ??
+              '')
               .toString().trim();
           final orderId = rawOrderId.startsWith('order_') ? rawOrderId : '';
           var amount = 0;
@@ -937,16 +1005,16 @@ class HostService {
           }
           if (amount == 0) {
             try {
-              amount = (await getListingFee()).feePaise;
+              amount = await getListingFeePaiseForVehicle(vehicleId);
             } catch (_) {
               amount = 0;
             }
           }
           final keyId = (payment['key_id'] ??
-                  payment['key'] ??
-                  err['key_id'] ??
-                  resData['key_id'] ??
-                  '')
+              payment['key'] ??
+              err['key_id'] ??
+              resData['key_id'] ??
+              '')
               .toString();
 
           LoggerService.info('Listing fee required (₹${(amount / 100).toInt()}) with Order ID: $orderId');
@@ -1166,6 +1234,20 @@ class HostService {
   }
 
   // ─────────── Dynamic listing fee ───────────
+  /// Listing fee in paise for THIS vehicle's type (BIKE vs CAR).
+  /// Never use `ListingFeeConfig.feePaise` for a payment: that is the generic/car fee.
+  static Future<int> getListingFeePaiseForVehicle(String vehicleId, {String? fallbackType}) async {
+    final cfg = await getListingFee();
+    String? type = fallbackType;
+    if (vehicleId.isNotEmpty) {
+      try {
+        final v = await getVehicleById(vehicleId);
+        if (v != null) type = v.isBike ? 'BIKE' : (v.vehicleType ?? fallbackType);
+      } catch (_) {}
+    }
+    return cfg.feePaiseFor(type);
+  }
+
   static Future<ListingFeeConfig> getListingFee() async {
     Map<String, dynamic> res;
     try {

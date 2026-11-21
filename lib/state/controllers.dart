@@ -267,6 +267,7 @@ class DashboardController extends ChangeNotifier {
     paymentsConfig = null;
     loading = false;
     error = null;
+    vehiclesLoadFailed = false;
     notifyListeners();
   }
 
@@ -308,20 +309,29 @@ class DashboardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _isFetching = false;
+  Completer<void>? _inflight;
   DateTime? _lastFetchTime;
+  /// true when the last vehicles fetch failed (so UI can say "couldn't load" instead of "no vehicles")
+  bool vehiclesLoadFailed = false;
 
   /// Load dashboard data with full parallelization (0 sequential waits) and timeouts
   Future<void> load({bool silent = false, bool force = false}) async {
-    // Prevent duplicate parallel requests and serve cached state instantly if requested recently
-    if (_isFetching) return;
+    // A normal load joins an in-flight one. A FORCED load (e.g. right after creating a listing)
+    // waits for the in-flight one to finish and then fetches again, so a stale response that
+    // started BEFORE the new listing existed can never overwrite fresh data.
+    while (_inflight != null) {
+      await _inflight!.future;
+      if (!force) return;
+    }
     final now = DateTime.now();
     if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!) < const Duration(milliseconds: 2500)) {
       return;
     }
 
-    _isFetching = true;
+    final gate = Completer<void>();
+    _inflight = gate;
     _lastFetchTime = now;
+    vehiclesLoadFailed = false;
 
     if (stats == null && !silent) {
       loading = true;
@@ -330,9 +340,10 @@ class DashboardController extends ChangeNotifier {
     error = null;
     try {
       final results = await Future.wait([
-        _repo.fetchVehicles().timeout(const Duration(seconds: 8)).catchError((e) {
+        _repo.fetchVehicles().timeout(const Duration(seconds: 25)).catchError((e) {
           LoggerService.error('Fetch vehicles error', error: e);
-          return vehicles;
+          vehiclesLoadFailed = true;
+          return vehicles; // keep the last known list instead of wiping it
         }),
         TripsService.getUpcomingTrips().timeout(const Duration(seconds: 8)).catchError((e) {
           LoggerService.error('Fetch upcoming trips error', error: e);
@@ -456,7 +467,8 @@ class DashboardController extends ChangeNotifier {
     } catch (e) {
       error = e.toString();
     } finally {
-      _isFetching = false;
+      _inflight = null;
+      gate.complete();
       loading = false;
       notifyListeners();
     }
@@ -554,19 +566,19 @@ class DashboardController extends ChangeNotifier {
   }
 
   Future<void> lockVehicle(String id) => _runVehicleAction(id, () async {
-        final ok = await HostService.lockVehicle(id);
-        ok ? ToastService.showSuccess('Car locked') : ToastService.showError('Lock failed');
-      });
+    final ok = await HostService.lockVehicle(id);
+    ok ? ToastService.showSuccess('Car locked') : ToastService.showError('Lock failed');
+  });
 
   Future<void> unlockVehicle(String id) => _runVehicleAction(id, () async {
-        final ok = await HostService.unlockVehicle(id);
-        ok ? ToastService.showSuccess('Car unlocked') : ToastService.showError('Unlock failed');
-      });
+    final ok = await HostService.unlockVehicle(id);
+    ok ? ToastService.showSuccess('Car unlocked') : ToastService.showError('Unlock failed');
+  });
 
   Future<void> toggleVehicleStatus(String id) => _runVehicleAction(id, () async {
-        final status = await HostService.toggleVehicleStatus(id);
-        ToastService.showSuccess(status == 'PAUSED' ? 'Listing paused' : 'Listing resumed');
-      });
+    final status = await HostService.toggleVehicleStatus(id);
+    ToastService.showSuccess(status == 'PAUSED' ? 'Listing paused' : 'Listing resumed');
+  });
 }
 
 class ProfileController extends ChangeNotifier {
@@ -1095,7 +1107,7 @@ class OnboardingController extends ChangeNotifier {
             pickupAddress = '$name, $district, $state - $cleanPin';
 
             final matchedState = allIndianStates.firstWhere(
-              (s) => s.toLowerCase().contains(state.toLowerCase()),
+                  (s) => s.toLowerCase().contains(state.toLowerCase()),
               orElse: () => plateState,
             );
             plateState = matchedState;
@@ -1144,16 +1156,16 @@ class OnboardingController extends ChangeNotifier {
       final String category = slot == 'FRONT'
           ? 'COVER'
           : slot == 'REAR'
-              ? 'REAR_TRUNK'
-              : slot == 'FRONT_LEFT'
-                  ? 'FRONT_LEFT'
-                  : slot == 'REAR_RIGHT'
-                      ? 'REAR_RIGHT'
-                      : slot == 'INTERIOR'
-                          ? 'INTERIOR'
-                          : slot == 'INTERIOR_REAR'
-                              ? 'INTERIOR_REAR'
-                              : 'OTHER';
+          ? 'REAR_TRUNK'
+          : slot == 'FRONT_LEFT'
+          ? 'FRONT_LEFT'
+          : slot == 'REAR_RIGHT'
+          ? 'REAR_RIGHT'
+          : slot == 'INTERIOR'
+          ? 'INTERIOR'
+          : slot == 'INTERIOR_REAR'
+          ? 'INTERIOR_REAR'
+          : 'OTHER';
 
       final String url;
       if (createdVehicleId.isNotEmpty) {
@@ -1476,7 +1488,10 @@ class OnboardingController extends ChangeNotifier {
         return true;
       }
 
-      return true;
+      // Create call returned no vehicle id -> nothing was really submitted. Do NOT claim success.
+      lastError = 'Vehicle could not be created on the server (no id returned). Please try again.';
+      ToastService.showError(lastError!);
+      return false;
     } catch (e) {
       lastError = e.toString();
       return false;

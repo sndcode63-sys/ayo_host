@@ -42,12 +42,12 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
   }
 
   IconData _iconFor(String type) => switch (type) {
-        'RC' || 'rc' => Icons.badge_outlined,
-        'DL' || 'dl' || 'host_dl' => Icons.credit_card_rounded,
-        'INSURANCE' || 'insurance' => Icons.shield_outlined,
-        'POLLUTION' || 'pollution' || 'smog' => Icons.cloud_outlined,
-        _ => Icons.description_outlined,
-      };
+    'RC' || 'rc' => Icons.badge_outlined,
+    'DL' || 'dl' || 'host_dl' => Icons.credit_card_rounded,
+    'INSURANCE' || 'insurance' => Icons.shield_outlined,
+    'POLLUTION' || 'pollution' || 'smog' => Icons.cloud_outlined,
+    _ => Icons.description_outlined,
+  };
 
   Future<void> _pickAndUploadDoc(String docType) async {
     final picker = ImagePicker();
@@ -206,11 +206,11 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
               if (url.isNotEmpty) {
                 Navigator.pop(ctx);
                 await context.read<OnboardingController>().confirmDocument(
-                      vehicleId: vId,
-                      type: docType,
-                      url: url,
-                      fileName: '${docType.toLowerCase()}_file.pdf',
-                    );
+                  vehicleId: vId,
+                  type: docType,
+                  url: url,
+                  fileName: '${docType.toLowerCase()}_file.pdf',
+                );
               }
             },
             child: const Text('Save Document', style: TextStyle(color: Colors.white)),
@@ -253,7 +253,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
           final ok = await ob.submitVehicleForReview(vId);
           if (ok && mounted) {
             ToastService.showSuccess('Listing fee waived! Vehicle submitted for review.');
-            await dashCtrl.load();
+            await dashCtrl.load(force: true);
             if (mounted) {
               Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
             }
@@ -265,18 +265,16 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
         final resolvedKeyId = feeOrder.keyId.isNotEmpty
             ? feeOrder.keyId
             : (dashCtrl.paymentsConfig?.keyId.isNotEmpty == true
-                ? dashCtrl.paymentsConfig!.keyId
-                : '');
+            ? dashCtrl.paymentsConfig!.keyId
+            : '');
 
         if (resolvedKeyId.isEmpty) {
           ToastService.showError('Payment gateway key is not configured on the server.');
           return;
         }
 
-        var amountPaise = feeOrder.amount > 0 ? feeOrder.amount : fee.amountPaise;
-        if (amountPaise > 0 && amountPaise < 1000) {
-          amountPaise = amountPaise * 100;
-        }
+        // Both values are already in paise (order amount / documents-status amount_paise).
+        final amountPaise = feeOrder.amount > 0 ? feeOrder.amount : fee.amountPaise;
 
         // Open Razorpay Checkout Sheet
         RazorpayService.instance.initialize(
@@ -290,7 +288,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
             );
             if (ok && mounted) {
               ToastService.showSuccess('Listing fee verified! Vehicle submitted for admin review.');
-              await dashCtrl.load();
+              await dashCtrl.load(force: true);
               if (mounted) {
                 Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
               }
@@ -323,7 +321,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
     Navigator.pushNamedAndRemoveUntil(
       context,
       MainShell.route,
-      (r) => false,
+          (r) => false,
     );
   }
 
@@ -488,7 +486,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
                 onPressed: () => Navigator.pushNamedAndRemoveUntil(
                   context,
                   MainShell.route,
-                  (r) => false,
+                      (r) => false,
                 ),
                 child: Text(
                   'Go to Host Dashboard',

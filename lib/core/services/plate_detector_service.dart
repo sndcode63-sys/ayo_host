@@ -263,10 +263,10 @@ class PlateDetectorService {
   }
 
   PlateDetectionResult? _findBestPlateCandidate(
-    RecognizedText recognized,
-    int imgW,
-    int imgH,
-  ) {
+      RecognizedText recognized,
+      int imgW,
+      int imgH,
+      ) {
     if (recognized.blocks.isEmpty || imgW <= 0 || imgH <= 0) return null;
 
     _Candidate? best;
@@ -315,7 +315,7 @@ class PlateDetectorService {
     }
 
     // Minimum acceptable confidence score threshold
-    if (best == null || best.score < 25.0) {
+    if (best == null || best.score < 60.0) {
       return null;
     }
 
@@ -432,6 +432,11 @@ class PlateDetectorService {
       // Contains valid numbers
       if (RegExp(r'[0-9]{3,4}').hasMatch(clean)) {
         score += 15.0;
+      }
+      // A real plate always has letters (state code / series). Pure numbers like
+      // "12345" or "A2024" (dates, prices, signs) must not count as a plate.
+      if (RegExp(r'[A-Z]').allMatches(clean).length < 2) {
+        score -= 30.0;
       }
     }
 

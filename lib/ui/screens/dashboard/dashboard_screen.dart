@@ -181,96 +181,96 @@ class DashboardScreen extends StatelessWidget {
       body: (dash.stats == null && dash.loading)
           ? const DashboardShimmer()
           : RefreshIndicator(
-              color: const Color(0xFFFE001A),
-              onRefresh: () => context.read<DashboardController>().load(),
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  // Top Red Header Container (Image 3 design — No car image overlay as requested)
-                  _RedHeaderContainer(dash: dash),
+        color: const Color(0xFFFE001A),
+        onRefresh: () => context.read<DashboardController>().load(),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            // Top Red Header Container (Image 3 design — No car image overlay as requested)
+            _RedHeaderContainer(dash: dash),
 
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 88),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    const SizedBox(height: 12),
-                    FadeSlideIn(
-                      delay: const Duration(milliseconds: 90),
-                      child: _OnboardingStatusBanner(status: dash.onboardingStatus),
-                    ),
-                    const SizedBox(height: 16),
-                    FadeSlideIn(
-                      delay: const Duration(milliseconds: 140),
-                      child: _RevenueCard(stats: dash.stats, money: _money),
-                    ),
-                    const SizedBox(height: 12),
-                    FadeSlideIn(
-                      delay: const Duration(milliseconds: 190),
-                      child: _StatsRow(stats: dash.stats),
-                    ),
-                    const SizedBox(height: 18),
-                    if (dash.activeTrips.isNotEmpty) ...[
-                      SectionHeader(
-                        title: 'Active Trips',
-                        trailing: '${dash.activeTrips.length} Live',
-                      ),
-                      const SizedBox(height: 10),
-                      for (final t in dash.activeTrips) ...[
-                        _TripActionCard(trip: t, isActive: true),
-                        const SizedBox(height: 10),
-                      ],
-                      const SizedBox(height: 10),
-                    ],
-                    if (dash.upcomingTrips.isNotEmpty) ...[
-                      GestureDetector(
-                        onTap: () => Navigator.pushNamed(context, UpcomingTripsScreen.route),
-                        child: SectionHeader(
-                          title: 'Upcoming Trips & Handover',
-                          trailing: 'View All (${dash.upcomingTrips.length})',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      for (final t in dash.upcomingTrips.take(2)) ...[
-                        _TripActionCard(trip: t, isActive: false),
-                        const SizedBox(height: 10),
-                      ],
-                      const SizedBox(height: 10),
-                    ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 88),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 12),
+                  FadeSlideIn(
+                    delay: const Duration(milliseconds: 90),
+                    child: _OnboardingStatusBanner(status: dash.onboardingStatus),
+                  ),
+                  const SizedBox(height: 16),
+                  FadeSlideIn(
+                    delay: const Duration(milliseconds: 140),
+                    child: _RevenueCard(stats: dash.stats, money: _money),
+                  ),
+                  const SizedBox(height: 12),
+                  FadeSlideIn(
+                    delay: const Duration(milliseconds: 190),
+                    child: _StatsRow(stats: dash.stats),
+                  ),
+                  const SizedBox(height: 18),
+                  if (dash.activeTrips.isNotEmpty) ...[
                     SectionHeader(
-                      title: 'My Cars',
-                      trailing: '${dash.vehicles.length} Vehicles',
-                      trailingColor: AppColors.textMuted,
+                      title: 'Active Trips',
+                      trailing: '${dash.activeTrips.length} Live',
                     ),
                     const SizedBox(height: 10),
-                    if (dash.vehicles.isEmpty)
-                      AppCard(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.directions_car_outlined, size: 48, color: AppColors.textMuted),
-                            const SizedBox(height: 10),
-                            Text('No vehicles listed yet', style: AppText.sectionTitle),
-                            const SizedBox(height: 4),
-                            Text('Tap + button to list your vehicle on Ayo', style: AppText.body.copyWith(fontSize: 11)),
-                          ],
-                        ),
-                      )
-                    else
-                      for (final v in dash.vehicles) ...[
-                        _CarTile(
-                          vehicle: v,
-                          onTap: () => _showVehicleDetailsSheet(context, v),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      const SizedBox(height: 12),
-                      ],
+                    for (final t in dash.activeTrips) ...[
+                      _TripActionCard(trip: t, isActive: true),
+                      const SizedBox(height: 10),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
+                  if (dash.upcomingTrips.isNotEmpty) ...[
+                    GestureDetector(
+                      onTap: () => Navigator.pushNamed(context, UpcomingTripsScreen.route),
+                      child: SectionHeader(
+                        title: 'Upcoming Trips & Handover',
+                        trailing: 'View All (${dash.upcomingTrips.length})',
+                      ),
                     ),
+                    const SizedBox(height: 10),
+                    for (final t in dash.upcomingTrips.take(2)) ...[
+                      _TripActionCard(trip: t, isActive: false),
+                      const SizedBox(height: 10),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
+                  SectionHeader(
+                    title: 'My Cars',
+                    trailing: '${dash.vehicles.length} Vehicles',
+                    trailingColor: AppColors.textMuted,
                   ),
+                  const SizedBox(height: 10),
+                  if (dash.vehicles.isEmpty)
+                    AppCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.directions_car_outlined, size: 48, color: AppColors.textMuted),
+                          const SizedBox(height: 10),
+                          Text(dash.vehiclesLoadFailed ? "Couldn't load your vehicles" : 'No vehicles listed yet', style: AppText.sectionTitle),
+                          const SizedBox(height: 4),
+                          Text(dash.vehiclesLoadFailed ? 'Pull down to refresh and try again' : 'Tap + button to list your vehicle on Ayo', style: AppText.body.copyWith(fontSize: 11)),
+                        ],
+                      ),
+                    )
+                  else
+                    for (final v in dash.vehicles) ...[
+                      _CarTile(
+                        vehicle: v,
+                        onTap: () => _showVehicleDetailsSheet(context, v),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  const SizedBox(height: 12),
                 ],
               ),
             ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -339,8 +339,8 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
         final city = place.locality?.isNotEmpty == true
             ? place.locality!
             : (place.subAdministrativeArea?.isNotEmpty == true
-                ? place.subAdministrativeArea!
-                : (place.administrativeArea ?? 'Location'));
+            ? place.subAdministrativeArea!
+            : (place.administrativeArea ?? 'Location'));
 
         if (mounted) {
           await _updateCity(city);
@@ -376,8 +376,8 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
         (hostProfile?.city.isNotEmpty == true
             ? hostProfile!.city
             : (auth.host?.city.isNotEmpty == true
-                ? auth.host!.city
-                : 'Select Location'));
+            ? auth.host!.city
+            : 'Select Location'));
 
     // 2. Dynamic Host Name:
     final firstName = hostProfile?.firstName.trim();
@@ -386,10 +386,10 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
     final hostName = (firstName != null && firstName.isNotEmpty)
         ? firstName
         : (authName != null && authName.isNotEmpty)
-            ? authName.split(' ').first
-            : (statsName != null && statsName.isNotEmpty)
-                ? statsName.split(' ').first
-                : 'Host';
+        ? authName.split(' ').first
+        : (statsName != null && statsName.isNotEmpty)
+        ? statsName.split(' ').first
+        : 'Host';
 
     // 3. Dynamic Avatar:
     final avatarUrl = hostProfile?.avatarUrl ?? hostProfile?.photoUrl ?? auth.host?.avatarUrl;
@@ -436,10 +436,10 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
                         children: [
                           _isLocating
                               ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                )
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          )
                               : const Icon(Icons.location_on_rounded, color: Colors.white, size: 20),
                           const SizedBox(width: 4),
                           Text(
@@ -527,13 +527,13 @@ class _RedHeaderContainerState extends State<_RedHeaderContainer> {
                             child: hasAvatar
                                 ? null
                                 : Text(
-                                    initials,
-                                    style: const TextStyle(
-                                      color: Color(0xFFFE001A),
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14,
-                                    ),
-                                  ),
+                              initials,
+                              style: const TextStyle(
+                                color: Color(0xFFFE001A),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -739,101 +739,101 @@ class _RevenueCard extends StatelessWidget {
     return GestureDetector(
       onTap: () => Navigator.pushNamed(context, EarningsScreen.route),
       child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.card + 4),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.inkRaised, AppColors.ink],
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.card + 4),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [AppColors.inkRaised, AppColors.ink],
+          ),
+          border: Border.all(color: AppColors.inkBorder),
+          boxShadow: AppShadows.floating,
         ),
-        border: Border.all(color: AppColors.inkBorder),
-        boxShadow: AppShadows.floating,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Total host revenue',
-                style: AppText.body.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white.withValues(alpha: 0.65),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2FD071).withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.trending_up_rounded,
-                        size: 14, color: Color(0xFF2FD071)),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${change >= 0 ? '+' : ''}${change.toStringAsFixed(1)}%',
-                      style: AppText.captionCaps.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF2FD071),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            money.format(stats?.totalRevenue ?? 0),
-            style: AppText.screenTitle.copyWith(
-              fontSize: 38,
-              letterSpacing: -1.2,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'This month',
-            style: AppText.captionCaps
-                .copyWith(color: Colors.white.withValues(alpha: 0.5)),
-          ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Icon(Icons.account_balance_wallet_outlined,
-                    size: 18, color: Colors.white70),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '₹${(stats?.pendingPayout ?? 0).toInt()} pending payout${(stats?.payoutDate ?? '').isNotEmpty ? ' ${stats!.payoutDate}' : ''}',
-                    style: AppText.body.copyWith(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.88),
-                    ),
+                Text(
+                  'Total host revenue',
+                  style: AppText.body.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.65),
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.white54),
+                Container(
+                  padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2FD071).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.trending_up_rounded,
+                          size: 14, color: Color(0xFF2FD071)),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${change >= 0 ? '+' : ''}${change.toStringAsFixed(1)}%',
+                        style: AppText.captionCaps.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF2FD071),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 14),
+            Text(
+              money.format(stats?.totalRevenue ?? 0),
+              style: AppText.screenTitle.copyWith(
+                fontSize: 38,
+                letterSpacing: -1.2,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'This month',
+              style: AppText.captionCaps
+                  .copyWith(color: Colors.white.withValues(alpha: 0.5)),
+            ),
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.account_balance_wallet_outlined,
+                      size: 18, color: Colors.white70),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '₹${(stats?.pendingPayout ?? 0).toInt()} pending payout${(stats?.payoutDate ?? '').isNotEmpty ? ' ${stats!.payoutDate}' : ''}',
+                      style: AppText.body.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white.withValues(alpha: 0.88),
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.white54),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 }
@@ -1062,38 +1062,38 @@ class _TripActionCard extends StatelessWidget {
             width: double.infinity,
             child: isActive
                 ? ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                    onPressed: () => _confirmEnd(context),
-                    icon: const Icon(Icons.flag_rounded, size: 16, color: Colors.white),
-                    label: const Text('End Trip / Car Returned', style: TextStyle(color: Colors.white)),
-                  )
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              onPressed: () => _confirmEnd(context),
+              icon: const Icon(Icons.flag_rounded, size: 16, color: Colors.white),
+              label: const Text('End Trip / Car Returned', style: TextStyle(color: Colors.white)),
+            )
                 : Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F52BA),
-                            elevation: 0,
-                          ),
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            ScanHandoverScreen.route,
-                            arguments: trip,
-                          ),
-                          icon: const Icon(Icons.qr_code_scanner_rounded, size: 16, color: Colors.white),
-                          label: const Text('Scan QR', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => _confirmCancel(context),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                    ],
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F52BA),
+                      elevation: 0,
+                    ),
+                    onPressed: () => Navigator.pushNamed(
+                      context,
+                      ScanHandoverScreen.route,
+                      arguments: trip,
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 16, color: Colors.white),
+                    label: const Text('Scan QR', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                   ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _confirmCancel(context),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1203,12 +1203,12 @@ class _LocationPickerModalState extends State<_LocationPickerModal> {
                     prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF9EA3AE), size: 20),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                          )
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _query = '');
+                      },
+                    )
                         : null,
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(vertical: 14),
