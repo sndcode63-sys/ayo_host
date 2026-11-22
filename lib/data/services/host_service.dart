@@ -411,7 +411,7 @@ class HostService {
       );
 
       final verificationResponse =
-      UpiVerificationResponse.fromJson(response['data'] ?? {});
+          UpiVerificationResponse.fromJson(response['data'] ?? {});
 
       if (verificationResponse.valid) {
         ToastService.showSuccess(
@@ -486,7 +486,7 @@ class HostService {
       LoggerService.info('Fetching onboarding status');
 
       final response =
-      await ApiClient.instance.get(ApiConfig.onboardingStatus);
+          await ApiClient.instance.get(ApiConfig.onboardingStatus);
 
       final status = OnboardingStatus.fromJson(
         (response['data'] is Map<String, dynamic>) ? response['data'] : {},
@@ -576,7 +576,7 @@ class HostService {
     // 1) Full inventory from /vehicles/mine (ALL: DRAFT, PENDING_REVIEW, ACTIVE ...)
     try {
       final resMine =
-      await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
+          await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
       LoggerService.info('Raw GET /vehicles/mine response: $resMine');
       addAllToMap(listFrom(resMine));
       anySourceSucceeded = true;
@@ -585,7 +585,7 @@ class HostService {
       LoggerService.info('/vehicles/mine failed: $e, trying /vehicles/my fallback');
       try {
         final resMy =
-        await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
+            await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
         addAllToMap(listFrom(resMy));
         anySourceSucceeded = true;
       } catch (e2) {
@@ -889,11 +889,11 @@ class HostService {
   }
 
   static Future<Map<String, dynamic>> verifyListingFeePayment(
-      String vehicleId, {
-        required String orderId,
-        required String paymentId,
-        required String signature,
-      }) async {
+    String vehicleId, {
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
     try {
       LoggerService.info('Verifying listing fee payment for vehicle: $vehicleId');
       Map<String, dynamic> response;
@@ -986,10 +986,10 @@ class HostService {
               (resData['listing_fee'] is Map ? resData['listing_fee'] as Map<String, dynamic> : null) ??
               {};
           final rawOrderId = (payment['order_id'] ??
-              payment['razorpay_order_id'] ??
-              err['order_id'] ??
-              resData['order_id'] ??
-              '')
+                  payment['razorpay_order_id'] ??
+                  err['order_id'] ??
+                  resData['order_id'] ??
+                  '')
               .toString().trim();
           final orderId = rawOrderId.startsWith('order_') ? rawOrderId : '';
           var amount = 0;
@@ -1011,10 +1011,10 @@ class HostService {
             }
           }
           final keyId = (payment['key_id'] ??
-              payment['key'] ??
-              err['key_id'] ??
-              resData['key_id'] ??
-              '')
+                  payment['key'] ??
+                  err['key_id'] ??
+                  resData['key_id'] ??
+                  '')
               .toString();
 
           LoggerService.info('Listing fee required (₹${(amount / 100).toInt()}) with Order ID: $orderId');

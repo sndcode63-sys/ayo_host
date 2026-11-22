@@ -52,6 +52,12 @@ flutter {
     source = "../.."
 }
 
+// firebase-messaging >= 21 already contains the old firebase-iid classes. Some older transitive
+// dependency still pulls firebase-iid:20.1.5 -> "Duplicate class FirebaseInstanceIdReceiver".
+configurations.all {
+    exclude(group = "com.google.firebase", module = "firebase-iid")
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

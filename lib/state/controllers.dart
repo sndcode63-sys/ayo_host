@@ -566,19 +566,19 @@ class DashboardController extends ChangeNotifier {
   }
 
   Future<void> lockVehicle(String id) => _runVehicleAction(id, () async {
-    final ok = await HostService.lockVehicle(id);
-    ok ? ToastService.showSuccess('Car locked') : ToastService.showError('Lock failed');
-  });
+        final ok = await HostService.lockVehicle(id);
+        ok ? ToastService.showSuccess('Car locked') : ToastService.showError('Lock failed');
+      });
 
   Future<void> unlockVehicle(String id) => _runVehicleAction(id, () async {
-    final ok = await HostService.unlockVehicle(id);
-    ok ? ToastService.showSuccess('Car unlocked') : ToastService.showError('Unlock failed');
-  });
+        final ok = await HostService.unlockVehicle(id);
+        ok ? ToastService.showSuccess('Car unlocked') : ToastService.showError('Unlock failed');
+      });
 
   Future<void> toggleVehicleStatus(String id) => _runVehicleAction(id, () async {
-    final status = await HostService.toggleVehicleStatus(id);
-    ToastService.showSuccess(status == 'PAUSED' ? 'Listing paused' : 'Listing resumed');
-  });
+        final status = await HostService.toggleVehicleStatus(id);
+        ToastService.showSuccess(status == 'PAUSED' ? 'Listing paused' : 'Listing resumed');
+      });
 }
 
 class ProfileController extends ChangeNotifier {
@@ -1107,7 +1107,7 @@ class OnboardingController extends ChangeNotifier {
             pickupAddress = '$name, $district, $state - $cleanPin';
 
             final matchedState = allIndianStates.firstWhere(
-                  (s) => s.toLowerCase().contains(state.toLowerCase()),
+              (s) => s.toLowerCase().contains(state.toLowerCase()),
               orElse: () => plateState,
             );
             plateState = matchedState;
@@ -1156,16 +1156,16 @@ class OnboardingController extends ChangeNotifier {
       final String category = slot == 'FRONT'
           ? 'COVER'
           : slot == 'REAR'
-          ? 'REAR_TRUNK'
-          : slot == 'FRONT_LEFT'
-          ? 'FRONT_LEFT'
-          : slot == 'REAR_RIGHT'
-          ? 'REAR_RIGHT'
-          : slot == 'INTERIOR'
-          ? 'INTERIOR'
-          : slot == 'INTERIOR_REAR'
-          ? 'INTERIOR_REAR'
-          : 'OTHER';
+              ? 'REAR_TRUNK'
+              : slot == 'FRONT_LEFT'
+                  ? 'FRONT_LEFT'
+                  : slot == 'REAR_RIGHT'
+                      ? 'REAR_RIGHT'
+                      : slot == 'INTERIOR'
+                          ? 'INTERIOR'
+                          : slot == 'INTERIOR_REAR'
+                              ? 'INTERIOR_REAR'
+                              : 'OTHER';
 
       final String url;
       if (createdVehicleId.isNotEmpty) {

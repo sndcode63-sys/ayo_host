@@ -49,8 +49,8 @@ class HostProfile {
 
   bool get hasAllIdentityDocs =>
       (drivingLicenceFrontUrl?.isNotEmpty ?? false) &&
-          (drivingLicenceBackUrl?.isNotEmpty ?? false) &&
-          (selfieUrl?.isNotEmpty ?? false);
+      (drivingLicenceBackUrl?.isNotEmpty ?? false) &&
+      (selfieUrl?.isNotEmpty ?? false);
 
   String get fullName => '$firstName $lastName'.trim();
   String get initials =>
@@ -209,9 +209,9 @@ class Vehicle {
 
   bool get isBike =>
       (vehicleType?.toUpperCase() == 'BIKE') ||
-          bodyType.toLowerCase().contains('bike') ||
-          bodyType.toLowerCase().contains('scooter') ||
-          bodyType.toLowerCase().contains('cruiser');
+      bodyType.toLowerCase().contains('bike') ||
+      bodyType.toLowerCase().contains('scooter') ||
+      bodyType.toLowerCase().contains('cruiser');
 
   bool get isPaused => status.toUpperCase() == 'PAUSED';
   bool get canControl => status.toUpperCase() == 'ACTIVE' || status.toUpperCase() == 'PAUSED';
@@ -453,8 +453,8 @@ class DashboardStats {
       nextHandover: json['next_handover'] != null
           ? Handover.fromJson(Map<String, dynamic>.from(json['next_handover'] as Map))
           : (json['nextHandover'] != null
-          ? Handover.fromJson(Map<String, dynamic>.from(json['nextHandover'] as Map))
-          : null),
+              ? Handover.fromJson(Map<String, dynamic>.from(json['nextHandover'] as Map))
+              : null),
     );
   }
 }
@@ -479,14 +479,14 @@ class Handover {
   });
 
   factory Handover.fromJson(Map<String, dynamic> json) => Handover(
-    tripId: json['tripId'] ?? json['trip_id'] ?? '',
-    vehicleName: json['vehicleName'] ?? json['vehicle'] ?? '',
-    guestName: json['guestName'] ?? json['customer_name'] ?? '',
-    timeLabel: json['timeLabel'] ?? json['time'] ?? '',
-    location: json['location']?.toString() ?? json['address']?.toString() ?? '',
-    countdown: json['countdown']?.toString() ?? '',
-    imageUrl: json['imageUrl'],
-  );
+        tripId: json['tripId'] ?? json['trip_id'] ?? '',
+        vehicleName: json['vehicleName'] ?? json['vehicle'] ?? '',
+        guestName: json['guestName'] ?? json['customer_name'] ?? '',
+        timeLabel: json['timeLabel'] ?? json['time'] ?? '',
+        location: json['location']?.toString() ?? json['address']?.toString() ?? '',
+        countdown: json['countdown']?.toString() ?? '',
+        imageUrl: json['imageUrl'],
+      );
 }
 
 class VehicleDocument {
@@ -516,11 +516,11 @@ class VehicleDocument {
 
   bool get isDone =>
       status == 'UPLOADED' ||
-          status == 'Uploaded' ||
-          status == 'VERIFIED' ||
-          status == 'Verified' ||
-          isUploaded ||
-          isVerified;
+      status == 'Uploaded' ||
+      status == 'VERIFIED' ||
+      status == 'Verified' ||
+      isUploaded ||
+      isVerified;
 
   factory VehicleDocument.fromJson(Map<String, dynamic> json) =>
       VehicleDocument(
@@ -656,8 +656,8 @@ class DocumentStatusChecklist {
     }
 
     final missing = (json['missing_documents'] as List?)
-        ?.map((e) => e.toString())
-        .toList() ??
+            ?.map((e) => e.toString())
+            .toList() ??
         [];
 
     ListingFeeInfo? feeInfo;
@@ -693,9 +693,9 @@ class AuthResponse {
   });
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) => AuthResponse(
-    accessToken: json['access_token'] ?? json['accessToken'] ?? json['token'] ?? '',
-    user: User.fromJson(json['user'] is Map<String, dynamic> ? json['user'] as Map<String, dynamic> : json),
-  );
+        accessToken: json['access_token'] ?? json['accessToken'] ?? json['token'] ?? '',
+        user: User.fromJson(json['user'] is Map<String, dynamic> ? json['user'] as Map<String, dynamic> : json),
+      );
 }
 
 class User {
@@ -718,14 +718,14 @@ class User {
   });
 
   factory User.fromJson(Map<String, dynamic> json) => User(
-    id: json['id'] ?? '',
-    phone: json['phone'] ?? json['phoneNumber'] ?? json['phone_number'] ?? '',
-    email: json['email'] ?? json['emailAddress'],
-    name: json['name'],
-    role: json['role'] ?? 'HOST',
-    kycStatus: json['kyc_status'] ?? json['kycStatus'] ?? 'NOT_STARTED',
-    isActive: json['is_active'] ?? json['isActive'] ?? (json['status'] == 'ACTIVE'),
-  );
+        id: json['id'] ?? '',
+        phone: json['phone'] ?? json['phoneNumber'] ?? json['phone_number'] ?? '',
+        email: json['email'] ?? json['emailAddress'],
+        name: json['name'],
+        role: json['role'] ?? 'HOST',
+        kycStatus: json['kyc_status'] ?? json['kycStatus'] ?? 'NOT_STARTED',
+        isActive: json['is_active'] ?? json['isActive'] ?? (json['status'] == 'ACTIVE'),
+      );
 }
 
 class AvatarPresignResponse {
@@ -806,11 +806,11 @@ class KycResponse {
   });
 
   factory KycResponse.fromJson(Map<String, dynamic> json) => KycResponse(
-    status: json['status'] ?? '',
-    step: json['step'] ?? 0,
-    isCompleted: json['is_completed'] ?? json['isCompleted'] ?? false,
-    message: json['message'] ?? '',
-  );
+        status: json['status'] ?? '',
+        step: json['step'] ?? 0,
+        isCompleted: json['is_completed'] ?? json['isCompleted'] ?? false,
+        message: json['message'] ?? '',
+      );
 }
 
 class OnboardingStatus {
@@ -839,16 +839,16 @@ class OnboardingStatus {
   factory OnboardingStatus.fromJson(Map<String, dynamic> json) =>
       OnboardingStatus(
         onboardingCompleted:
-        json['onboarding_completed'] ?? json['onboardingCompleted'] ?? false,
+            json['onboarding_completed'] ?? json['onboardingCompleted'] ?? false,
         currentStep: (json['current_step'] ?? json['currentStep'] ?? '').toString(),
         profileCompleted:
-        json['profile_completed'] ?? json['profileCompleted'] ?? false,
+            json['profile_completed'] ?? json['profileCompleted'] ?? false,
         payoutCompleted:
-        json['payout_completed'] ?? json['payoutCompleted'] ?? false,
+            json['payout_completed'] ?? json['payoutCompleted'] ?? false,
         kycStatus: (json['kyc_status'] ?? json['kycStatus'] ?? 'NOT_STARTED').toString(),
         message: (json['message'] ?? '').toString(),
         estimatedVerificationTime:
-        (json['estimated_verification_time'] ?? json['estimated_time'] ?? '').toString(),
+            (json['estimated_verification_time'] ?? json['estimated_time'] ?? '').toString(),
         profile: json['profile'] != null && json['profile'] is Map<String, dynamic>
             ? HostProfile.fromJson(json['profile'] as Map<String, dynamic>)
             : null,
@@ -891,13 +891,13 @@ class Trip {
   factory Trip.fromJson(Map<String, dynamic> json) {
     // Try every key the backend might use for the plate number.
     final rawPlate = (json['registration_number'] ??
-        json['plate'] ??
-        json['vehicle_registration'] ??
-        json['vehicle_plate'] ??
-        json['reg_number'] ??
-        // Nested vehicle object (some API shapes)
-        (json['vehicle'] is Map ? (json['vehicle'] as Map)['registration_number'] : null) ??
-        '')
+            json['plate'] ??
+            json['vehicle_registration'] ??
+            json['vehicle_plate'] ??
+            json['reg_number'] ??
+            // Nested vehicle object (some API shapes)
+            (json['vehicle'] is Map ? (json['vehicle'] as Map)['registration_number'] : null) ??
+            '')
         .toString()
         .trim();
 
@@ -931,9 +931,9 @@ class Customer {
   });
 
   factory Customer.fromJson(Map<String, dynamic> json) => Customer(
-    name: json['name']?.toString() ?? json['first_name']?.toString() ?? '',
-    phone: json['phone']?.toString() ?? '',
-  );
+        name: json['name']?.toString() ?? json['first_name']?.toString() ?? '',
+        phone: json['phone']?.toString() ?? '',
+      );
 }
 
 class ApiError {
@@ -948,10 +948,10 @@ class ApiError {
   });
 
   factory ApiError.fromJson(Map<String, dynamic> json) => ApiError(
-    code: json['code'] ?? '',
-    message: json['message'] ?? '',
-    details: json['details'],
-  );
+        code: json['code'] ?? '',
+        message: json['message'] ?? '',
+        details: json['details'],
+      );
 }
 
 class SupportConfig {
@@ -1052,19 +1052,19 @@ class ListingFeeOrderResponse {
   factory ListingFeeOrderResponse.fromJson(Map<String, dynamic> json) {
     final orderObj = json['order'] is Map<String, dynamic> ? json['order'] as Map<String, dynamic> : null;
     final rawOrderId = (json['order_id'] ??
-        json['razorpay_order_id'] ??
-        orderObj?['id'] ??
-        orderObj?['order_id'] ??
-        '')
+            json['razorpay_order_id'] ??
+            orderObj?['id'] ??
+            orderObj?['order_id'] ??
+            '')
         .toString().trim();
     // In Razorpay, Order IDs strictly begin with 'order_'. Any internal ID must not be passed to Razorpay.
     final orderId = rawOrderId.startsWith('order_') ? rawOrderId : '';
 
     final keyId = (json['key_id'] ??
-        json['key'] ??
-        json['razorpay_key_id'] ??
-        json['razorpay_key'] ??
-        '')
+            json['key'] ??
+            json['razorpay_key_id'] ??
+            json['razorpay_key'] ??
+            '')
         .toString();
 
     int rawAmount = 0;
@@ -1140,29 +1140,29 @@ class GcsPresignResponse {
 
     // 2. Discover upload URL from any possible key name
     String uploadUrl = (json['upload_url'] ??
-        json['uploadUrl'] ??
-        json['url'] ??
-        json['presigned_url'] ??
-        json['presignedUrl'] ??
-        json['signed_url'] ??
-        json['signedUrl'] ??
-        json['put_url'] ??
-        '')
+            json['uploadUrl'] ??
+            json['url'] ??
+            json['presigned_url'] ??
+            json['presignedUrl'] ??
+            json['signed_url'] ??
+            json['signedUrl'] ??
+            json['put_url'] ??
+            '')
         .toString()
         .trim();
 
     // 3. Discover file key / storage path from any possible key name
     String key = (json['key'] ??
-        json['photo_key'] ??
-        json['file_key'] ??
-        json['document_key'] ??
-        json['doc_key'] ??
-        json['s3_key'] ??
-        json['gcs_key'] ??
-        json['path'] ??
-        json['fileName'] ??
-        json['file_name'] ??
-        '')
+            json['photo_key'] ??
+            json['file_key'] ??
+            json['document_key'] ??
+            json['doc_key'] ??
+            json['s3_key'] ??
+            json['gcs_key'] ??
+            json['path'] ??
+            json['fileName'] ??
+            json['file_name'] ??
+            '')
         .toString()
         .trim();
 
@@ -1264,8 +1264,8 @@ class ListingFeeConfig {
     final carPaise = json['car_listing_fee_paise'] != null
         ? toInt(json['car_listing_fee_paise'])
         : (json['car_listing_fee_inr'] != null
-        ? carInr * 100
-        : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : carInr * 100));
+            ? carInr * 100
+            : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : carInr * 100));
 
     final bikeInr = json['bike_listing_fee_inr'] != null
         ? toInt(json['bike_listing_fee_inr'])
@@ -1273,8 +1273,8 @@ class ListingFeeConfig {
     final bikePaise = json['bike_listing_fee_paise'] != null
         ? toInt(json['bike_listing_fee_paise'])
         : (json['bike_listing_fee_inr'] != null
-        ? bikeInr * 100
-        : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : bikeInr * 100));
+            ? bikeInr * 100
+            : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : bikeInr * 100));
 
     final paise = json['listing_fee_paise'] != null
         ? toInt(json['listing_fee_paise'])
@@ -1436,14 +1436,14 @@ class AppNotification {
   });
 
   AppNotification copyWith({bool? isRead}) => AppNotification(
-    id: id,
-    title: title,
-    body: body,
-    type: type,
-    isRead: isRead ?? this.isRead,
-    createdAt: createdAt,
-    data: data,
-  );
+        id: id,
+        title: title,
+        body: body,
+        type: type,
+        isRead: isRead ?? this.isRead,
+        createdAt: createdAt,
+        data: data,
+      );
 
   factory AppNotification.fromJson(Map<String, dynamic> j) {
     final read = j['is_read'] ?? j['isRead'] ?? j['read'];
@@ -1479,12 +1479,12 @@ class VehicleReview {
   });
 
   factory VehicleReview.fromJson(Map<String, dynamic> j) => VehicleReview(
-    id: j['id']?.toString() ?? '',
-    reviewerName: j['reviewer_name']?.toString() ?? 'Guest',
-    rating: (j['rating'] as num?)?.toInt() ?? 0,
-    comment: j['comment']?.toString() ?? '',
-    createdAt: DateTime.tryParse(j['created_at']?.toString() ?? ''),
-  );
+        id: j['id']?.toString() ?? '',
+        reviewerName: j['reviewer_name']?.toString() ?? 'Guest',
+        rating: (j['rating'] as num?)?.toInt() ?? 0,
+        comment: j['comment']?.toString() ?? '',
+        createdAt: DateTime.tryParse(j['created_at']?.toString() ?? ''),
+      );
 }
 
 class VehicleReviewsPage {
@@ -1494,10 +1494,10 @@ class VehicleReviewsPage {
   const VehicleReviewsPage({required this.total, required this.ratingAvg, required this.items});
 
   factory VehicleReviewsPage.fromJson(Map<String, dynamic> j) => VehicleReviewsPage(
-    total: (j['total'] as num?)?.toInt() ?? 0,
-    ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 0,
-    items: ((j['items'] as List?) ?? const [])
-        .map((e) => VehicleReview.fromJson(e as Map<String, dynamic>))
-        .toList(),
-  );
+        total: (j['total'] as num?)?.toInt() ?? 0,
+        ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 0,
+        items: ((j['items'] as List?) ?? const [])
+            .map((e) => VehicleReview.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
