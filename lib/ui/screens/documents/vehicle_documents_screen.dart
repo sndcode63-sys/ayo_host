@@ -8,6 +8,7 @@ import '../../../core/services/razorpay_service.dart';
 import '../../../core/services/toast_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/fee_debug.dart';
 import '../../../data/models/models.dart';
 import '../../../data/services/host_service.dart';
 import '../../../state/controllers.dart';
@@ -246,6 +247,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
     }
 
     final fee = checklist?.listingFee;
+    FeeDebug.log('DOCS', 'submit pressed | vehicle=$vId | app vehicleType=${ob.vehicleType} | checklist fee=${fee == null ? "none" : FeeDebug.paise(fee.amountPaise)} bypass=${fee?.bypassEnabled}');
     if (fee != null && !fee.bypassEnabled && fee.amountPaise > 0) {
       try {
         final feeOrder = await HostService.payListingFee(vId);
@@ -273,8 +275,26 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
           return;
         }
 
-        // Both values are already in paise (order amount / documents-status amount_paise).
-        final amountPaise = feeOrder.amount > 0 ? feeOrder.amount : fee.amountPaise;
+        // Admin-controlled fee for THIS vehicle type (fresh fetch) - cross-checks the order amount.
+        ListingFeeQuote quote;
+        try {
+          quote = await HostService.quoteListingFee(vId, fallbackType: ob.vehicleType);
+        } catch (e) {
+          FeeDebug.log('DOCS', 'could not load admin fee: $e');
+          quote = ListingFeeQuote(paise: 0, type: ob.vehicleType.trim().toUpperCase(), source: 'unavailable');
+        }
+        final amountPaise = HostService.reconcileFeePaise(
+          feeOrder.rawAmount,
+          expectedPaise: quote.paise,
+          source: 'pay-listing-fee order',
+        );
+        if (FeeDebug.blockOnMismatch && quote.paise > 0 && amountPaise != quote.paise) {
+          FeeDebug.highlight('BLOCKED',
+              'Razorpay NOT opened: backend order ${FeeDebug.paise(amountPaise)} but ${quote.label} listing fee is ${FeeDebug.paise(quote.paise)}. Backend must price by vehicle_type.');
+          ToastService.showError(
+              'Backend ne ${quote.label} ka galat fee (${FeeDebug.inr(amountPaise)}) order kiya, sahi fee ${FeeDebug.inr(quote.paise)} hai. Payment roka gaya - backend fix chahiye.');
+          return;
+        }
 
         // Open Razorpay Checkout Sheet
         RazorpayService.instance.initialize(
@@ -304,7 +324,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
           amountPaise: amountPaise,
           orderId: feeOrder.orderId,
           name: 'AYO Host Platform',
-          description: 'Vehicle Listing & Verification Fee (₹${(amountPaise / 100).toInt()})',
+          description: '${quote.label} Listing Fee (${FeeDebug.inr(amountPaise)})',
           contact: authCtrl.userPhone,
           email: authCtrl.userEmail,
         );

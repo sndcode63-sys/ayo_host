@@ -10,12 +10,15 @@ import '../../../core/services/razorpay_service.dart';
 import '../../../core/services/toast_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/fee_debug.dart';
+import '../../../data/models/models.dart';
 import '../../../core/utils/animation_utils.dart';
 import '../../../data/services/host_service.dart';
 import '../../../state/controllers.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/cards.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/listing_fee_banner.dart';
 import '../../widgets/listing_preview.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/app_image_view.dart';
@@ -480,22 +483,12 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
       // Check if listing fee gate needs Razorpay
       final checklist = ctrl.documentChecklist;
       final fee = checklist?.listingFee;
+      FeeDebug.log('SUBMIT',
+          'app vehicleType=${ctrl.vehicleType} | vehicle=${ctrl.createdVehicleId} | checklist fee=${fee == null ? "none" : FeeDebug.paise(fee.amountPaise)} bypass=${fee?.bypassEnabled} | 402 order amount=${FeeDebug.paise(ctrl.submitResult?.amountPaise ?? 0)} | lastError=${ctrl.lastError}');
       if (ctrl.lastError == 'LISTING_FEE_REQUIRED' || (fee != null && !fee.bypassEnabled && fee.amountPaise > 0)) {
-        var feePaise = fee?.amountPaise;
-        if (feePaise == null || feePaise <= 0) {
-          if (ctrl.submitResult?.amountPaise != null && ctrl.submitResult!.amountPaise > 0) {
-            feePaise = ctrl.submitResult!.amountPaise;
-          } else {
-            try {
-              feePaise = await HostService.getListingFeePaiseForVehicle(ctrl.createdVehicleId, fallbackType: ctrl.vehicleType);
-            } catch (_) {
-              feePaise = 0; // real amount comes from the payment order below
-            }
-          }
-        }
         await _triggerRazorpayFeePayment(
           ctrl.createdVehicleId,
-          feePaise,
+          fee?.amountPaise ?? 0,
           authCtrl,
           dashCtrl,
         );
@@ -575,7 +568,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
               final nav = Navigator.of(context);
               try {
                 ToastService.showInfo('Submitting listing for admin review...');
-                final subRes = await HostService.submitVehicleForReview(vehicleId);
+                final subRes = await HostService.submitVehicleForReview(vehicleId, vehicleType: ctrl.vehicleType);
                 if (subRes.success || subRes.listingFeeRequired == false) {
                   ToastService.showSuccess('Vehicle submitted for admin review!');
                   ctrl.resetVehicleDraft();
@@ -618,19 +611,19 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     final ctrl = context.read<OnboardingController>();
 
     try {
+      // Admin-controlled fee for THIS vehicle type (fresh fetch, no cache) - used to cross-check the order.
+      ListingFeeQuote quote;
+      try {
+        quote = await HostService.quoteListingFee(vehicleId, fallbackType: ctrl.vehicleType);
+      } catch (e) {
+        FeeDebug.log('PAY', 'could not load admin fee: $e');
+        quote = ListingFeeQuote(paise: 0, type: ctrl.vehicleType.trim().toUpperCase(), source: 'unavailable');
+      }
+
       String activeOrderId = ctrl.submitResult?.orderId ?? '';
       String activeKeyId = ctrl.submitResult?.keyId ?? '';
-      int activeAmount = ctrl.submitResult?.amountPaise ?? amountPaise;
-
-      // Normalize amount: strictly in paise (1 INR = 100 paise)
-      if (activeAmount > 0 && activeAmount < 1000) {
-        activeAmount = activeAmount * 100;
-      }
-      if (activeAmount <= 0) {
-        try {
-          activeAmount = await HostService.getListingFeePaiseForVehicle(vehicleId, fallbackType: ctrl.vehicleType);
-        } catch (_) {}
-      }
+      int backendAmount = ctrl.submitResult?.amountPaise ?? 0;
+      String amountSource = backendAmount > 0 ? '402 submit order' : 'none';
 
       if (activeOrderId.isEmpty) {
         ToastService.showInfo('Creating Razorpay payment order...');
@@ -649,9 +642,58 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
         if (feeOrder.keyId.isNotEmpty) {
           activeKeyId = feeOrder.keyId;
         }
-        if (feeOrder.amount > 0) {
-          activeAmount = feeOrder.amount;
+        if (feeOrder.rawAmount > 0) {
+          backendAmount = feeOrder.rawAmount;
+          amountSource = 'pay-listing-fee order';
         }
+      }
+
+      // NO fallback: amount comes ONLY from the backend order (never from the checklist / generic fee)
+      // and is cross-checked with the admin fee of THIS vehicle type.
+      int activeAmount = HostService.reconcileFeePaise(
+        backendAmount,
+        expectedPaise: quote.paise,
+        source: amountSource,
+      );
+
+      if (FeeDebug.blockOnMismatch && quote.paise > 0 && activeAmount != quote.paise) {
+        FeeDebug.highlight('GUARD',
+            'order ${FeeDebug.paise(activeAmount)} != ${quote.label} fee ${FeeDebug.paise(quote.paise)} -> asking backend for a fresh order via pay-listing-fee');
+        try {
+          final retry = await HostService.payListingFee(vehicleId);
+          if (retry.bypassed) {
+            ToastService.showSuccess('Listing fee waived! Vehicle submitted for admin review.');
+            ctrl.resetVehicleDraft();
+            await dashCtrl.load(force: true);
+            if (mounted) {
+              Navigator.pushNamedAndRemoveUntil(context, MainShell.route, (r) => false);
+            }
+            return;
+          }
+          final retryAmount = HostService.reconcileFeePaise(
+            retry.rawAmount,
+            expectedPaise: quote.paise,
+            source: 'pay-listing-fee retry',
+          );
+          if (retry.orderId.isNotEmpty && retryAmount == quote.paise) {
+            activeOrderId = retry.orderId;
+            if (retry.keyId.isNotEmpty) {
+              activeKeyId = retry.keyId;
+            }
+            activeAmount = retryAmount;
+            FeeDebug.highlight('GUARD', 'fresh order is correct (${FeeDebug.paise(retryAmount)}) -> using it');
+          }
+        } catch (e) {
+          FeeDebug.log('GUARD', 'fresh order request failed: $e');
+        }
+      }
+
+      if (FeeDebug.blockOnMismatch && quote.paise > 0 && activeAmount != quote.paise) {
+        FeeDebug.highlight('BLOCKED',
+            'Razorpay NOT opened: backend order ${FeeDebug.paise(activeAmount)} but ${quote.label} listing fee is ${FeeDebug.paise(quote.paise)}. Backend must price by vehicle_type.');
+        ToastService.showError(
+            'Backend ne ${quote.label} ka galat fee (${FeeDebug.inr(activeAmount)}) order kiya, sahi fee ${FeeDebug.inr(quote.paise)} hai. Payment roka gaya - backend fix chahiye.');
+        return;
       }
 
       // Resolve key ID dynamically from backend
@@ -678,7 +720,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
           );
           if (!verified) {
             try {
-              final subRes = await HostService.submitVehicleForReview(vehicleId);
+              final subRes = await HostService.submitVehicleForReview(vehicleId, vehicleType: ctrl.vehicleType);
               if (subRes.success || subRes.listingFeeRequired == false) {
                 verified = true;
               }
@@ -719,7 +761,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
         amountPaise: activeAmount,
         orderId: activeOrderId,
         name: 'AYO Host Platform',
-        description: 'Vehicle Listing & Onboarding Fee (₹${(activeAmount / 100).toInt()})',
+        description: '${quote.label} Listing Fee (${FeeDebug.inr(activeAmount)})',
         contact: authCtrl.userPhone,
         email: authCtrl.userEmail,
       );
@@ -1045,6 +1087,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
               child: ListingPreviewCard(ob: ob),
             ),
             const SizedBox(height: 22),
+            ListingFeeBanner(vehicleType: ob.vehicleType),
             ScaleOnPress(
               onTap: ob.saving ? null : _handleListingSubmission,
               child: PrimaryButton(

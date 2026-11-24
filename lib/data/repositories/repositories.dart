@@ -215,8 +215,8 @@ class OnboardingRepository {
     );
   }
 
-  Future<SubmitVehicleResult> submitVehicleForReview(String vehicleId) async {
-    return await HostService.submitVehicleForReview(vehicleId);
+  Future<SubmitVehicleResult> submitVehicleForReview(String vehicleId, {String? vehicleType}) async {
+    return await HostService.submitVehicleForReview(vehicleId, vehicleType: vehicleType);
   }
 
   Future<void> submitDocuments([String? vehicleId]) async {

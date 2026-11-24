@@ -10,7 +10,7 @@ class ApiConfig {
   static const String gcsPublicBaseUrl = 'https://storage.googleapis.com/ayo-rentals';
 
   // Razorpay Gateway
-  // static const String defaultRazorpayKey = '';
+  static const String defaultRazorpayKey = '';
 
   // Authentication Endpoints
   static const String authExchange = '/auth/exchange';

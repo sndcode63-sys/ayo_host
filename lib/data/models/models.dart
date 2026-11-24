@@ -207,11 +207,24 @@ class Vehicle {
     this.lng,
   });
 
-  bool get isBike =>
-      (vehicleType?.toUpperCase() == 'BIKE') ||
-      bodyType.toLowerCase().contains('bike') ||
-      bodyType.toLowerCase().contains('scooter') ||
-      bodyType.toLowerCase().contains('cruiser');
+  bool get isBike {
+    final vt = vehicleType?.trim().toUpperCase();
+    if (vt == 'BIKE' || vt == 'BICYCLE' || vt == 'TWO_WHEELER' || vt == 'TWOWHEELER') {
+      return true;
+    }
+    if (vt == 'CAR' || vt == 'FOUR_WHEELER' || vt == 'FOURWHEELER') {
+      return false;
+    }
+    final bt = bodyType.toLowerCase();
+    return bt.contains('bike') ||
+        bt.contains('scooter') ||
+        bt.contains('cruiser') ||
+        bt.contains('motorcycle') ||
+        bt.contains('scooty') ||
+        bt.contains('two wheeler') ||
+        bt.contains('2 wheeler') ||
+        bt.contains('ev bike');
+  }
 
   bool get isPaused => status.toUpperCase() == 'PAUSED';
   bool get canControl => status.toUpperCase() == 'ACTIVE' || status.toUpperCase() == 'PAUSED';
@@ -382,7 +395,7 @@ class Vehicle {
       status: statusStr,
       dailyRate: rate,
       hourlyRate: hRate,
-      vehicleType: json['vehicle_type']?.toString(),
+      vehicleType: (json['vehicle_type'] ?? json['vehicleType'] ?? json['category'] ?? json['type'])?.toString(),
       imageUrl: img,
       photos: photoList,
       address: (json['address'] ?? loc['address'])?.toString(),
@@ -1036,8 +1049,12 @@ class ListingFeeOrderResponse {
   final String keyId;
   final String vehicleId;
   final String purpose;
+  /// Amount exactly as the backend sent it (no rupee/paise guessing). Use
+  /// `HostService.reconcileFeePaise` to turn it into real paise.
+  final int rawAmount;
 
   const ListingFeeOrderResponse({
+    this.rawAmount = 0,
     this.bypassed = false,
     this.message = '',
     required this.orderId,
@@ -1081,6 +1098,8 @@ class ListingFeeOrderResponse {
       rawAmount = inr * 100;
     }
 
+    final backendAmount = rawAmount;
+
     // Only the ambiguous plain `amount` key may be in rupees; amount_paise / order.amount
     // are already paise (a small paise value like 500 = ₹5 must NOT become ₹500).
     final amountIsExplicitPaise = json['amount_paise'] != null || orderObj?['amount'] != null;
@@ -1100,6 +1119,7 @@ class ListingFeeOrderResponse {
       orderId: orderId,
       paymentId: json['payment_id']?.toString() ?? '',
       amount: rawAmount,
+      rawAmount: backendAmount,
       currency: json['currency']?.toString() ?? 'INR',
       keyId: keyId,
       vehicleId: json['vehicle_id']?.toString() ?? '',
@@ -1217,8 +1237,13 @@ class ListingFeeConfig {
   final String currency;
   final bool bypass;
   final String description;
+  /// True only if admin/backend really sent bike_/car_ specific fee keys.
+  final bool hasBikeFee;
+  final bool hasCarFee;
 
   const ListingFeeConfig({
+    this.hasBikeFee = false,
+    this.hasCarFee = false,
     this.feeInr = 0,
     this.feePaise = 0,
     this.carListingFeeInr = 0,
@@ -1232,49 +1257,49 @@ class ListingFeeConfig {
 
   String get display => bypass ? 'Waived' : (feeInr > 0 ? '₹$feeInr' : '');
 
-  int feeInrFor(String? type) {
-    if (type?.toUpperCase() == 'BIKE') {
-      return bikeListingFeeInr > 0 ? bikeListingFeeInr : feeInr;
-    }
-    return carListingFeeInr > 0 ? carListingFeeInr : feeInr;
-  }
+  bool hasFeeFor(String? type) =>
+      type?.toUpperCase() == 'BIKE' ? hasBikeFee : hasCarFee;
 
-  int feePaiseFor(String? type) {
-    if (type?.toUpperCase() == 'BIKE') {
-      return bikeListingFeePaise > 0 ? bikeListingFeePaise : feePaise;
-    }
-    return carListingFeePaise > 0 ? carListingFeePaise : feePaise;
+  /// STRICT: only the type's own fee. No generic / other-type fallback.
+  int feeInrFor(String? type) =>
+      type?.toUpperCase() == 'BIKE' ? bikeListingFeeInr : carListingFeeInr;
+
+  int feePaiseFor(String? type) =>
+      type?.toUpperCase() == 'BIKE' ? bikeListingFeePaise : carListingFeePaise;
+
+  /// Human readable: which config field decides the fee for [type]. Used by debug logs.
+  String sourceFor(String? type) {
+    final isBike = type?.toUpperCase() == 'BIKE';
+    if (hasFeeFor(type)) return isBike ? 'bike_listing_fee_*' : 'car_listing_fee_*';
+    return 'MISSING ${isBike ? "bike" : "car"}_listing_fee_* (no generic fallback)';
   }
 
   String displayFor(String? type) {
     if (bypass) return 'Waived';
-    final amt = feeInrFor(type);
-    return amt > 0 ? '₹$amt' : (feeInr > 0 ? '₹$feeInr' : '');
+    if (!hasFeeFor(type)) return 'Not set';
+    return '₹${feeInrFor(type)}';
   }
 
   factory ListingFeeConfig.fromJson(Map<String, dynamic> json) {
     int toInt(dynamic v) => v is num ? v.round() : int.tryParse(v?.toString() ?? '') ?? 0;
 
-    // Per-type fee: prefer the type's own *_paise, then the type's own *_inr (x100),
-    // and only THEN the generic listing_fee_* (which is the default/car fee).
-    // Old code skipped the type's *_inr and used the generic paise -> bike was charged the car fee.
-    final carInr = json['car_listing_fee_inr'] != null
-        ? toInt(json['car_listing_fee_inr'])
-        : (json['listing_fee_inr'] != null ? toInt(json['listing_fee_inr']) : 0);
-    final carPaise = json['car_listing_fee_paise'] != null
-        ? toInt(json['car_listing_fee_paise'])
-        : (json['car_listing_fee_inr'] != null
-            ? carInr * 100
-            : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : carInr * 100));
-
-    final bikeInr = json['bike_listing_fee_inr'] != null
-        ? toInt(json['bike_listing_fee_inr'])
-        : (json['listing_fee_inr'] != null ? toInt(json['listing_fee_inr']) : 0);
-    final bikePaise = json['bike_listing_fee_paise'] != null
-        ? toInt(json['bike_listing_fee_paise'])
-        : (json['bike_listing_fee_inr'] != null
-            ? bikeInr * 100
-            : (json['listing_fee_paise'] != null ? toInt(json['listing_fee_paise']) : bikeInr * 100));
+    // STRICT per-type fee: ONLY car_* for cars and bike_* for bikes.
+    // No generic listing_fee_* fallback (that is what charged bikes the car fee).
+    int carPaise = 0, carInr = 0, bikePaise = 0, bikeInr = 0;
+    if (json['car_listing_fee_paise'] != null) {
+      carPaise = toInt(json['car_listing_fee_paise']);
+      carInr = json['car_listing_fee_inr'] != null ? toInt(json['car_listing_fee_inr']) : carPaise ~/ 100;
+    } else if (json['car_listing_fee_inr'] != null) {
+      carInr = toInt(json['car_listing_fee_inr']);
+      carPaise = carInr * 100;
+    }
+    if (json['bike_listing_fee_paise'] != null) {
+      bikePaise = toInt(json['bike_listing_fee_paise']);
+      bikeInr = json['bike_listing_fee_inr'] != null ? toInt(json['bike_listing_fee_inr']) : bikePaise ~/ 100;
+    } else if (json['bike_listing_fee_inr'] != null) {
+      bikeInr = toInt(json['bike_listing_fee_inr']);
+      bikePaise = bikeInr * 100;
+    }
 
     final paise = json['listing_fee_paise'] != null
         ? toInt(json['listing_fee_paise'])
@@ -1291,8 +1316,22 @@ class ListingFeeConfig {
       currency: json['currency']?.toString() ?? 'INR',
       bypass: json['listing_fee_bypass'] == true,
       description: json['description']?.toString() ?? '',
+      hasBikeFee: json['bike_listing_fee_paise'] != null || json['bike_listing_fee_inr'] != null,
+      hasCarFee: json['car_listing_fee_paise'] != null || json['car_listing_fee_inr'] != null,
     );
   }
+}
+
+/// Result of "what should THIS vehicle pay?" (admin config + vehicle type).
+class ListingFeeQuote {
+  final int paise;
+  final String type; // 'BIKE' | 'CAR'
+  final String source;
+
+  const ListingFeeQuote({required this.paise, required this.type, required this.source});
+
+  bool get isBike => type.toUpperCase() == 'BIKE';
+  String get label => isBike ? 'Bike' : 'Car';
 }
 
 // ─────────────────────────── Earnings ───────────────────────────

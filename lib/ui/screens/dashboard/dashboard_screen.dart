@@ -26,11 +26,17 @@ import '../onboarding/vehicle_details_screen.dart';
 import '../trips/scan_handover_screen.dart';
 import '../trips/upcoming_trips_screen.dart';
 
-/// AYO Host Dashboard — revenue, fleet stats, next handover, My Cars, current geolocation.
-class DashboardScreen extends StatelessWidget {
+/// AYO Host Dashboard — revenue, fleet stats, next handover, My Fleet, current geolocation.
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
   static final _money = NumberFormat.currency(symbol: '₹', decimalDigits: 0);
+  String _categoryFilter = 'ALL'; // ALL / CAR / BIKE
 
   void _showVehicleDetailsSheet(BuildContext context, Vehicle vehicle) {
     showModalBottomSheet(
@@ -78,7 +84,29 @@ class DashboardScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(vehicle.name, style: AppText.screenTitle.copyWith(fontSize: 18)),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F3F6),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                vehicle.isBike ? '🏍️ Bike' : '🚗 Car',
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1E2022)),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                vehicle.name,
+                                style: AppText.screenTitle.copyWith(fontSize: 18),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 3),
                         Text(
                           '${vehicle.year} · ${vehicle.bodyType} · ${vehicle.transmission}',
@@ -152,6 +180,15 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dash = context.watch<DashboardController>();
+    final allVehicles = dash.vehicles;
+    final carVehicles = allVehicles.where((v) => !v.isBike).toList();
+    final bikeVehicles = allVehicles.where((v) => v.isBike).toList();
+
+    final filteredVehicles = switch (_categoryFilter) {
+      'CAR' => carVehicles,
+      'BIKE' => bikeVehicles,
+      _ => allVehicles,
+    };
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -186,7 +223,7 @@ class DashboardScreen extends StatelessWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
-                  // Top Red Header Container (Image 3 design — No car image overlay as requested)
+                  // Top Red Header Container
                   _RedHeaderContainer(dash: dash),
 
                   Padding(
@@ -238,26 +275,70 @@ class DashboardScreen extends StatelessWidget {
                       const SizedBox(height: 10),
                     ],
                     SectionHeader(
-                      title: 'My Cars',
-                      trailing: '${dash.vehicles.length} Vehicles',
+                      title: 'My Fleet',
+                      trailing: '${allVehicles.length} Listed',
                       trailingColor: AppColors.textMuted,
                     ),
-                    const SizedBox(height: 10),
-                    if (dash.vehicles.isEmpty)
+                    const SizedBox(height: 8),
+                    // Category Filter Tabs
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _DashboardFilterChip(
+                            label: 'All (${allVehicles.length})',
+                            selected: _categoryFilter == 'ALL',
+                            onTap: () => setState(() => _categoryFilter = 'ALL'),
+                          ),
+                          const SizedBox(width: 8),
+                          _DashboardFilterChip(
+                            label: 'Cars 🚗 (${carVehicles.length})',
+                            selected: _categoryFilter == 'CAR',
+                            onTap: () => setState(() => _categoryFilter = 'CAR'),
+                          ),
+                          const SizedBox(width: 8),
+                          _DashboardFilterChip(
+                            label: 'Bikes 🏍️ (${bikeVehicles.length})',
+                            selected: _categoryFilter == 'BIKE',
+                            onTap: () => setState(() => _categoryFilter = 'BIKE'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (filteredVehicles.isEmpty)
                       AppCard(
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           children: [
-                            const Icon(Icons.directions_car_outlined, size: 48, color: AppColors.textMuted),
+                            Icon(
+                              _categoryFilter == 'BIKE' ? Icons.two_wheeler_outlined : Icons.directions_car_outlined,
+                              size: 48,
+                              color: AppColors.textMuted,
+                            ),
                             const SizedBox(height: 10),
-                            Text(dash.vehiclesLoadFailed ? "Couldn't load your vehicles" : 'No vehicles listed yet', style: AppText.sectionTitle),
+                            Text(
+                              dash.vehiclesLoadFailed
+                                  ? "Couldn't load vehicles"
+                                  : (_categoryFilter == 'BIKE'
+                                      ? 'No bikes listed yet'
+                                      : _categoryFilter == 'CAR'
+                                          ? 'No cars listed yet'
+                                          : 'No vehicles listed yet'),
+                              style: AppText.sectionTitle,
+                            ),
                             const SizedBox(height: 4),
-                            Text(dash.vehiclesLoadFailed ? 'Pull down to refresh and try again' : 'Tap + button to list your vehicle on Ayo', style: AppText.body.copyWith(fontSize: 11)),
+                            Text(
+                              dash.vehiclesLoadFailed
+                                  ? 'Pull down to refresh and try again'
+                                  : 'Tap + button to list your ${_categoryFilter == "BIKE" ? "bike" : "vehicle"} on Ayo',
+                              style: AppText.body.copyWith(fontSize: 11),
+                            ),
                           ],
                         ),
                       )
                     else
-                      for (final v in dash.vehicles) ...[
+                      for (final v in filteredVehicles) ...[
                         _CarTile(
                           vehicle: v,
                           onTap: () => _showVehicleDetailsSheet(context, v),
@@ -903,6 +984,43 @@ class _StatsRow extends StatelessWidget {
   }
 }
 
+class _DashboardFilterChip extends StatelessWidget {
+  const _DashboardFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleOnPress(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : AppColors.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.cardBorder,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CarTile extends StatelessWidget {
   const _CarTile({required this.vehicle, required this.onTap});
 
@@ -933,8 +1051,29 @@ class _CarTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(vehicle.name,
-                          style: AppText.sectionTitle.copyWith(fontSize: 14)),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            margin: const EdgeInsets.only(right: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F3F6),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              vehicle.isBike ? '🏍️ Bike' : '🚗 Car',
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1E2022)),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              vehicle.name,
+                              style: AppText.sectionTitle.copyWith(fontSize: 14),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         vehicle.displayPrice,
@@ -1337,29 +1476,32 @@ class _LocationPickerModalState extends State<_LocationPickerModal> {
                   itemBuilder: (ctx, idx) {
                     final city = filtered[idx];
                     final isSelected = city.toLowerCase() == widget.currentCity.toLowerCase();
-                    return ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      leading: Icon(
-                        Icons.location_city_rounded,
-                        color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF9EA3AE),
-                        size: 20,
-                      ),
-                      title: Text(
-                        city,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                          color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF1E2022),
+                    return Material(
+                      color: Colors.transparent,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        leading: Icon(
+                          Icons.location_city_rounded,
+                          color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF9EA3AE),
+                          size: 20,
                         ),
+                        title: Text(
+                          city,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                            color: isSelected ? const Color(0xFFFE001A) : const Color(0xFF1E2022),
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(Icons.check_circle_rounded, color: Color(0xFFFE001A), size: 20)
+                            : const Icon(Icons.chevron_right_rounded, color: Color(0xFFDCDFE4), size: 18),
+                        onTap: () {
+                          Navigator.pop(context);
+                          widget.onSelectCity(city);
+                        },
                       ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded, color: Color(0xFFFE001A), size: 20)
-                          : const Icon(Icons.chevron_right_rounded, color: Color(0xFFDCDFE4), size: 18),
-                      onTap: () {
-                        Navigator.pop(context);
-                        widget.onSelectCity(city);
-                      },
                     );
                   },
                 ),

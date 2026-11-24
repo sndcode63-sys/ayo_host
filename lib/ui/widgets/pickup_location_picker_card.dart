@@ -637,26 +637,29 @@ class _GoogleMapsSearchModalState extends State<_GoogleMapsSearchModal> {
                     separatorBuilder: (context, index) => Divider(color: Colors.white.withValues(alpha: 0.06), height: 1),
                     itemBuilder: (ctx, i) {
                       final item = _results[i];
-                      return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFF22202E),
-                          child: Icon(Icons.pin_drop_rounded, color: AppColors.primary, size: 18),
+                      return Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFF22202E),
+                            child: Icon(Icons.pin_drop_rounded, color: AppColors.primary, size: 18),
+                          ),
+                          title: Text(
+                            item.area.isNotEmpty ? '${item.area}, ${item.city}' : (item.city.isNotEmpty ? item.city : item.formattedAddress),
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            item.formattedAddress,
+                            style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white30),
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.onSelected(item);
+                          },
                         ),
-                        title: Text(
-                          item.area.isNotEmpty ? '${item.area}, ${item.city}' : (item.city.isNotEmpty ? item.city : item.formattedAddress),
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          item.formattedAddress,
-                          style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white30),
-                        onTap: () {
-                          Navigator.pop(context);
-                          widget.onSelected(item);
-                        },
                       );
                     },
                   ),

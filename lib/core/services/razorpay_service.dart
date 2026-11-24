@@ -2,6 +2,7 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../config/api_config.dart';
 import 'logger_service.dart';
 import 'toast_service.dart';
+import '../utils/fee_debug.dart';
 
 /// Production Razorpay Service for AYO Platform
 class RazorpayService {
@@ -60,11 +61,9 @@ class RazorpayService {
       return;
     }
 
-    // Normalize amount: Razorpay strictly expects paise (1 INR = 100 paise).
-    int finalAmountPaise = amountPaise;
-    if (finalAmountPaise > 0 && finalAmountPaise < 1000) {
-      finalAmountPaise = finalAmountPaise * 100;
-    }
+    // Amount is already REAL paise (HostService.reconcileFeePaise). No `< 1000` guessing here:
+    // it used to turn a legit small fee (e.g. 500 paise = Rs 5) into Rs 500.
+    final int finalAmountPaise = amountPaise;
 
     final trimmedKey = keyId.trim().isNotEmpty ? keyId.trim() : ApiConfig.defaultRazorpayKey;
     if (trimmedKey.isEmpty) {
@@ -112,6 +111,8 @@ class RazorpayService {
     LoggerService.info(
       'Opening Razorpay Checkout: Key=$trimmedKey, Amount=₹${finalAmountPaise / 100}, OrderId=${isValidOrderId ? trimmedOrderId : "[standard mode]"}',
     );
+    FeeDebug.highlight('CHECKOUT',
+        'OPENING RAZORPAY: ${FeeDebug.paise(finalAmountPaise)} | order=${isValidOrderId ? trimmedOrderId : "[none]"} | desc="$description"');
     _razorpay!.open(options);
   }
 

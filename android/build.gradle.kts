@@ -20,6 +20,9 @@ subprojects {
 }
 
 subprojects {
+    configurations.all {
+        exclude(group = "com.google.firebase", module = "firebase-iid")
+    }
     val configureAndroid: Project.() -> Unit = {
         val android = extensions.findByName("android") as? com.android.build.gradle.BaseExtension
         android?.compileSdkVersion(36)

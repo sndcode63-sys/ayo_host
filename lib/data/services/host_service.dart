@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../../core/config/api_config.dart';
 import '../../core/services/logger_service.dart';
 import '../../core/services/toast_service.dart';
+import '../../core/utils/fee_debug.dart';
 import '../models/models.dart';
 import 'api_client.dart';
 import 'trips_service.dart';
@@ -881,7 +882,11 @@ class HostService {
         data: {'payment_method': 'RAZORPAY'},
       );
       final data = response['data'] is Map<String, dynamic> ? response['data'] as Map<String, dynamic> : response;
-      return ListingFeeOrderResponse.fromJson(data);
+      final order = ListingFeeOrderResponse.fromJson(data);
+      FeeDebug.log('PAY-ORDER', 'POST pay-listing-fee vehicle=$vehicleId -> raw=${FeeDebug.encode(data)}');
+      FeeDebug.highlight('PAY-ORDER',
+          'backend order=${order.orderId} amount_sent_by_backend=${FeeDebug.paise(order.rawAmount)} bypassed=${order.bypassed}');
+      return order;
     } catch (e) {
       LoggerService.error('Failed to create listing fee order', error: e);
       rethrow;
@@ -959,7 +964,7 @@ class HostService {
     }
   }
 
-  static Future<SubmitVehicleResult> submitVehicleForReview(String vehicleId) async {
+  static Future<SubmitVehicleResult> submitVehicleForReview(String vehicleId, {String? vehicleType}) async {
     try {
       LoggerService.info('Submitting vehicle for review: $vehicleId');
       await ApiClient.instance.post(ApiConfig.vehicleSubmit(vehicleId));
@@ -992,24 +997,37 @@ class HostService {
                   '')
               .toString().trim();
           final orderId = rawOrderId.startsWith('order_') ? rawOrderId : '';
-          var amount = 0;
-          if (payment['amount'] != null) {
-            amount = payment['amount'] is int ? payment['amount'] : int.tryParse(payment['amount'].toString()) ?? 0;
-          } else if (listingFeeObj['amount'] != null) {
-            amount = listingFeeObj['amount'] is int ? listingFeeObj['amount'] : int.tryParse(listingFeeObj['amount'].toString()) ?? 0;
-          } else if (err['amount'] != null) {
-            amount = err['amount'] is int ? err['amount'] : int.tryParse(err['amount'].toString()) ?? 0;
-          }
-          if (amount > 0 && amount < 1000) {
-            amount = amount * 100;
-          }
-          if (amount == 0) {
-            try {
-              amount = await getListingFeePaiseForVehicle(vehicleId);
-            } catch (_) {
-              amount = 0;
+          FeeDebug.log('402',
+              'LISTING_FEE_REQUIRED vehicle=$vehicleId appType=$vehicleType | payment=${FeeDebug.encode(payment)} | listing_fee=${FeeDebug.encode(listingFeeObj)} | error.amount=${err['amount']}');
+          int asInt(dynamic v) => v is num ? v.round() : int.tryParse(v?.toString() ?? '') ?? 0;
+          var rawAmount = 0;
+          var amountKey = 'none';
+          final candidates = <MapEntry<String, dynamic>>[
+            MapEntry('payment.amount_paise', payment['amount_paise']),
+            MapEntry('payment.amount', payment['amount']),
+            MapEntry('listing_fee.amount_paise', listingFeeObj['amount_paise']),
+            MapEntry('listing_fee.amount', listingFeeObj['amount']),
+            MapEntry('error.amount_paise', err['amount_paise']),
+            MapEntry('error.amount', err['amount']),
+          ];
+          for (final c in candidates) {
+            if (c.value != null && asInt(c.value) > 0) {
+              rawAmount = asInt(c.value);
+              amountKey = c.key;
+              break;
             }
           }
+          var expected = 0;
+          try {
+            expected = (await quoteListingFee(vehicleId, fallbackType: vehicleType)).paise;
+          } catch (e) {
+            FeeDebug.log('402', 'could not compute admin fee: $e');
+          }
+          final amount = reconcileFeePaise(
+            rawAmount,
+            expectedPaise: expected,
+            source: '402 submit ($amountKey)',
+          );
           final keyId = (payment['key_id'] ??
                   payment['key'] ??
                   err['key_id'] ??
@@ -1233,33 +1251,106 @@ class HostService {
     }
   }
 
-  // ─────────── Dynamic listing fee ───────────
-  /// Listing fee in paise for THIS vehicle's type (BIKE vs CAR).
-  /// Never use `ListingFeeConfig.feePaise` for a payment: that is the generic/car fee.
-  static Future<int> getListingFeePaiseForVehicle(String vehicleId, {String? fallbackType}) async {
+  // ─────────── Dynamic listing fee (admin controlled) ───────────
+  /// What should THIS vehicle pay? Always read fresh from admin config (no cache).
+  /// Type priority: backend vehicle.vehicle_type -> [fallbackType] -> CAR.
+  static Future<ListingFeeQuote> quoteListingFee(String vehicleId, {String? fallbackType}) async {
     final cfg = await getListingFee();
-    String? type = fallbackType;
+
+    String? backendType;
     if (vehicleId.isNotEmpty) {
       try {
         final v = await getVehicleById(vehicleId);
-        if (v != null) type = v.isBike ? 'BIKE' : (v.vehicleType ?? fallbackType);
-      } catch (_) {}
+        if (v != null) {
+          final raw = v.vehicleType?.trim().toUpperCase() ?? '';
+          backendType = raw.isNotEmpty ? raw : (v.isBike ? 'BIKE' : 'CAR');
+          FeeDebug.log('TYPE',
+              'backend vehicle=$vehicleId vehicle_type=${v.vehicleType} bodyType=${v.bodyType} isBike(heuristic)=${v.isBike}');
+        } else {
+          FeeDebug.log('TYPE', 'could not load vehicle $vehicleId from backend');
+        }
+      } catch (e) {
+        FeeDebug.log('TYPE', 'getVehicleById failed: $e');
+      }
     }
-    return cfg.feePaiseFor(type);
+
+    final appType = fallbackType?.trim().toUpperCase();
+    final hasAppType = appType != null && appType.isNotEmpty;
+    final String type = backendType ?? (hasAppType ? appType! : 'CAR');
+
+    if (backendType == null && !hasAppType) {
+      FeeDebug.highlight('TYPE', 'NO TYPE known anywhere -> defaulting to CAR fee');
+    }
+    if (backendType != null && hasAppType && backendType != appType) {
+      FeeDebug.highlight('TYPE',
+          'MISMATCH app selected=$appType but backend vehicle_type=$backendType -> backend will charge $backendType fee');
+    }
+
+    final paise = cfg.feePaiseFor(type);
+    final source = cfg.sourceFor(type);
+    if (!cfg.hasFeeFor(type)) {
+      FeeDebug.highlight('EXPECTED', 'NO admin fee configured for type=$type (generic fee is NOT used)');
+    }
+    FeeDebug.highlight('EXPECTED',
+        'type=$type -> ${FeeDebug.paise(paise)} from $source | admin: car=${FeeDebug.paise(cfg.carListingFeePaise)} bike=${FeeDebug.paise(cfg.bikeListingFeePaise)} generic=${FeeDebug.paise(cfg.feePaise)}');
+    return ListingFeeQuote(paise: paise, type: type, source: source);
+  }
+
+  /// Backward compatible helper.
+  static Future<int> getListingFeePaiseForVehicle(String vehicleId, {String? fallbackType}) async =>
+      (await quoteListingFee(vehicleId, fallbackType: fallbackType)).paise;
+
+  /// Turns an amount from a backend order into REAL paise and cross-checks it against
+  /// the admin config. No `< 1000` guessing: a value is treated as rupees only when
+  /// `raw * 100` equals the admin fee.
+  static int reconcileFeePaise(
+    int raw, {
+    required int expectedPaise,
+    required String source,
+  }) {
+    int result;
+    String note;
+    if (raw <= 0) {
+      result = expectedPaise;
+      note = '$source gave no amount -> using admin config fee';
+    } else if (expectedPaise > 0 && raw != expectedPaise && raw * 100 == expectedPaise) {
+      result = expectedPaise;
+      note = '$source sent RUPEES ($raw) -> converted to paise';
+    } else {
+      result = raw;
+      note = 'taking amount from $source';
+    }
+
+    if (expectedPaise > 0 && result != expectedPaise) {
+      FeeDebug.highlight('MISMATCH',
+          'order amount ${FeeDebug.paise(result)} != admin fee ${FeeDebug.paise(expectedPaise)} -> BACKEND is charging a different fee than admin config for this vehicle type');
+    }
+    FeeDebug.highlight('FINAL', 'GOING TO RAZORPAY: ${FeeDebug.paise(result)} | $note');
+    return result;
   }
 
   static Future<ListingFeeConfig> getListingFee() async {
     Map<String, dynamic> res;
+    var used = ApiConfig.vehiclesListingFee;
     try {
       res = await ApiClient.instance.get(ApiConfig.vehiclesListingFee);
-    } catch (_) {
+    } catch (e1) {
+      FeeDebug.log('CONFIG', 'GET ${ApiConfig.vehiclesListingFee} failed ($e1) -> trying ${ApiConfig.hostListingFee}');
       try {
+        used = ApiConfig.hostListingFee;
         res = await ApiClient.instance.get(ApiConfig.hostListingFee);
-      } catch (_) {
+      } catch (e2) {
+        FeeDebug.log('CONFIG', 'GET ${ApiConfig.hostListingFee} failed ($e2) -> trying ${ApiConfig.listingFee}');
+        used = ApiConfig.listingFee;
         res = await ApiClient.instance.get(ApiConfig.listingFee);
       }
     }
-    return ListingFeeConfig.fromJson(_unwrap(res));
+    final data = _unwrap(res);
+    final cfg = ListingFeeConfig.fromJson(data);
+    FeeDebug.log('CONFIG', 'GET $used -> raw=${FeeDebug.encode(data)}');
+    FeeDebug.highlight('CONFIG',
+        'admin fee -> car=${FeeDebug.paise(cfg.carListingFeePaise)} (key present: ${cfg.hasCarFee}) | bike=${FeeDebug.paise(cfg.bikeListingFeePaise)} (key present: ${cfg.hasBikeFee}) | generic=${FeeDebug.paise(cfg.feePaise)} | bypass=${cfg.bypass}');
+    return cfg;
   }
 
   // ─────────── Earnings ───────────

@@ -66,15 +66,21 @@ class _DocUploadTileState extends State<DocUploadTile> {
                   child: Text(widget.title, style: AppText.sectionTitle),
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined, color: AppColors.textPrimary),
-                title: Text('Take a photo', style: AppText.input),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined, color: AppColors.textPrimary),
+                  title: Text('Take a photo', style: AppText.input),
+                  onTap: () => Navigator.pop(ctx, ImageSource.camera),
+                ),
               ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.textPrimary),
-                title: Text('Choose from gallery', style: AppText.input),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const Icon(Icons.photo_library_outlined, color: AppColors.textPrimary),
+                  title: Text('Choose from gallery', style: AppText.input),
+                  onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+                ),
               ),
             ],
           ),

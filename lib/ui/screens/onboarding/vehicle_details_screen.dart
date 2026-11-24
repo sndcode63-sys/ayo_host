@@ -412,21 +412,27 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Mobile Mount', style: TextStyle(color: Colors.white, fontSize: 11.5)),
-                            value: ob.hasMobileHolder,
-                            activeColor: AppColors.primary,
-                            onChanged: (v) => setState(() => ob.hasMobileHolder = v ?? false),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Mobile Mount', style: TextStyle(color: Colors.white, fontSize: 11.5)),
+                              value: ob.hasMobileHolder,
+                              activeColor: AppColors.primary,
+                              onChanged: (v) => setState(() => ob.hasMobileHolder = v ?? false),
+                            ),
                           ),
                         ),
                         Expanded(
-                          child: CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('USB Charger', style: TextStyle(color: Colors.white, fontSize: 11.5)),
-                            value: ob.hasUsbCharger,
-                            activeColor: AppColors.primary,
-                            onChanged: (v) => setState(() => ob.hasUsbCharger = v ?? false),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('USB Charger', style: TextStyle(color: Colors.white, fontSize: 11.5)),
+                              value: ob.hasUsbCharger,
+                              activeColor: AppColors.primary,
+                              onChanged: (v) => setState(() => ob.hasUsbCharger = v ?? false),
+                            ),
                           ),
                         ),
                       ],
@@ -841,29 +847,32 @@ class _StateSearchModalContentState extends State<_StateSearchModalContent> {
                   itemBuilder: (ctx, idx) {
                     final state = filtered[idx];
                     final isSelected = state.toLowerCase() == widget.currentState.toLowerCase();
-                    return ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      leading: Icon(
-                        Icons.verified_rounded,
-                        color: isSelected ? AppColors.primary : AppColors.textMuted,
-                        size: 20,
-                      ),
-                      title: Text(
-                        state,
-                        style: AppText.body.copyWith(
-                          fontSize: 13.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                    return Material(
+                      color: Colors.transparent,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        leading: Icon(
+                          Icons.verified_rounded,
+                          color: isSelected ? AppColors.primary : AppColors.textMuted,
+                          size: 20,
                         ),
+                        title: Text(
+                          state,
+                          style: AppText.body.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                            color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20)
+                            : const Icon(Icons.chevron_right_rounded, color: AppColors.cardBorder, size: 18),
+                        onTap: () {
+                          Navigator.pop(context);
+                          widget.onSelectState(state);
+                        },
                       ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20)
-                          : const Icon(Icons.chevron_right_rounded, color: AppColors.cardBorder, size: 18),
-                      onTap: () {
-                        Navigator.pop(context);
-                        widget.onSelectState(state);
-                      },
                     );
                   },
                 ),

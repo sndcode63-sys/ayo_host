@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/fee_debug.dart';
 import '../../data/models/models.dart';
 import '../../data/services/host_service.dart';
 
@@ -17,7 +18,31 @@ class ListingFeeBanner extends StatefulWidget {
 }
 
 class _ListingFeeBannerState extends State<ListingFeeBanner> {
+  // Fresh from admin config every time this banner is created (never cached).
   late final Future<ListingFeeConfig> _future = HostService.getListingFee();
+  ListingFeeConfig? _cfg;
+
+  @override
+  void initState() {
+    super.initState();
+    _future.then((cfg) {
+      _cfg = cfg;
+      _logShown();
+    }, onError: (_) {});
+  }
+
+  @override
+  void didUpdateWidget(covariant ListingFeeBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.vehicleType != widget.vehicleType) _logShown();
+  }
+
+  void _logShown() {
+    final cfg = _cfg;
+    if (cfg == null) return;
+    FeeDebug.highlight('BANNER',
+        'showing ${cfg.displayFor(widget.vehicleType)} for type=${widget.vehicleType} (source: ${cfg.sourceFor(widget.vehicleType)})');
+  }
 
   @override
   Widget build(BuildContext context) {

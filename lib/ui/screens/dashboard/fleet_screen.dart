@@ -23,7 +23,8 @@ class FleetScreen extends StatefulWidget {
 }
 
 class _FleetScreenState extends State<FleetScreen> {
-  String _filter = 'ALL'; // ALL / ACTIVE / PENDING_REVIEW / DRAFT
+  String _typeFilter = 'ALL'; // ALL / CAR / BIKE
+  String _statusFilter = 'ALL'; // ALL / ACTIVE / PENDING_REVIEW / DRAFT
 
   @override
   void initState() {
@@ -40,12 +41,20 @@ class _FleetScreenState extends State<FleetScreen> {
     final dash = context.watch<DashboardController>();
     final allVehicles = dash.vehicles;
 
-    final filteredVehicles = switch (_filter) {
-      'ACTIVE' => allVehicles.where((v) => v.status.toUpperCase() == 'ACTIVE').toList(),
-      'PENDING_REVIEW' => allVehicles.where((v) => v.status.toUpperCase().contains('REVIEW') || v.status.toUpperCase().contains('PENDING')).toList(),
-      'DRAFT' => allVehicles.where((v) => v.status.toUpperCase() == 'DRAFT').toList(),
-      _ => allVehicles,
-    };
+    final carCount = allVehicles.where((v) => !v.isBike).length;
+    final bikeCount = allVehicles.where((v) => v.isBike).length;
+
+    final filteredVehicles = allVehicles.where((v) {
+      if (_typeFilter == 'CAR' && v.isBike) return false;
+      if (_typeFilter == 'BIKE' && !v.isBike) return false;
+
+      final st = v.status.toUpperCase();
+      if (_statusFilter == 'ACTIVE' && st != 'ACTIVE') return false;
+      if (_statusFilter == 'PENDING_REVIEW' && !st.contains('REVIEW') && !st.contains('PENDING')) return false;
+      if (_statusFilter == 'DRAFT' && st != 'DRAFT') return false;
+
+      return true;
+    }).toList();
 
     final activeCount = allVehicles.where((v) => v.status.toUpperCase() == 'ACTIVE').length;
     final reviewCount = allVehicles.where((v) => v.status.toUpperCase().contains('REVIEW') || v.status.toUpperCase().contains('PENDING')).length;
@@ -75,38 +84,73 @@ class _FleetScreenState extends State<FleetScreen> {
       ),
       body: Column(
         children: [
-          // Filter Tabs
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-            child: Row(
+          // Filter Tabs: Category & Status
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _FilterChip(
-                  label: 'All (${allVehicles.length})',
-                  selected: _filter == 'ALL',
-                  onTap: () => setState(() => _filter = 'ALL'),
+                // 1. Vehicle Type Tabs
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'All (${allVehicles.length})',
+                        selected: _typeFilter == 'ALL',
+                        onTap: () => setState(() => _typeFilter = 'ALL'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Bikes 🏍️ ($bikeCount)',
+                        selected: _typeFilter == 'BIKE',
+                        onTap: () => setState(() => _typeFilter = 'BIKE'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Cars 🚗 ($carCount)',
+                        selected: _typeFilter == 'CAR',
+                        onTap: () => setState(() => _typeFilter = 'CAR'),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Active ($activeCount)',
-                  selected: _filter == 'ACTIVE',
-                  onTap: () => setState(() => _filter = 'ACTIVE'),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'In Review ($reviewCount)',
-                  selected: _filter == 'PENDING_REVIEW',
-                  onTap: () => setState(() => _filter = 'PENDING_REVIEW'),
-                ),
-                const SizedBox(width: 8),
-                _FilterChip(
-                  label: 'Drafts ($draftCount)',
-                  selected: _filter == 'DRAFT',
-                  onTap: () => setState(() => _filter = 'DRAFT'),
+                const SizedBox(height: 6),
+                // 2. Status Chips
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'All Status',
+                        selected: _statusFilter == 'ALL',
+                        onTap: () => setState(() => _statusFilter = 'ALL'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Active ($activeCount)',
+                        selected: _statusFilter == 'ACTIVE',
+                        onTap: () => setState(() => _statusFilter = 'ACTIVE'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'In Review ($reviewCount)',
+                        selected: _statusFilter == 'PENDING_REVIEW',
+                        onTap: () => setState(() => _statusFilter = 'PENDING_REVIEW'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Drafts ($draftCount)',
+                        selected: _statusFilter == 'DRAFT',
+                        onTap: () => setState(() => _statusFilter = 'DRAFT'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 4),
           Expanded(
             child: dash.loading && allVehicles.isEmpty
                 ? const FleetShimmer()
@@ -120,15 +164,20 @@ class _FleetScreenState extends State<FleetScreen> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons.directions_car_outlined,
-                                      size: 64, color: AppColors.textMuted),
+                                  Icon(
+                                    _typeFilter == 'BIKE' ? Icons.two_wheeler_outlined : Icons.directions_car_outlined,
+                                    size: 64,
+                                    color: AppColors.textMuted,
+                                  ),
                                   const SizedBox(height: 16),
                                   Text(
                                     dash.vehiclesLoadFailed
                                         ? "Couldn't load your vehicles"
-                                        : (_filter == 'ALL'
-                                            ? 'No vehicles listed yet'
-                                            : 'No vehicles in $_filter'),
+                                        : (_typeFilter == 'BIKE'
+                                            ? (_statusFilter == 'ALL' ? 'No bikes listed yet' : 'No bikes in $_statusFilter')
+                                            : (_typeFilter == 'CAR'
+                                                ? (_statusFilter == 'ALL' ? 'No cars listed yet' : 'No cars in $_statusFilter')
+                                                : (_statusFilter == 'ALL' ? 'No vehicles listed yet' : 'No vehicles in $_statusFilter'))),
                                     style: AppText.sectionTitle,
                                   ),
                                   const SizedBox(height: 8),

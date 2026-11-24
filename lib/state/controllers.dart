@@ -11,6 +11,7 @@ import '../core/services/logger_service.dart';
 import '../core/services/push_service.dart';
 import '../core/services/secure_storage_service.dart';
 import '../core/services/toast_service.dart';
+import '../core/utils/fee_debug.dart';
 import '../data/models/models.dart';
 import '../data/repositories/repositories.dart';
 import '../data/services/host_service.dart';
@@ -1473,7 +1474,7 @@ class OnboardingController extends ChangeNotifier {
         await loadDocuments(createdVehicleId);
 
         // Submit vehicle for admin review or prepare listing fee gate
-        submitResult = await _repo.submitVehicleForReview(createdVehicleId);
+        submitResult = await _repo.submitVehicleForReview(createdVehicleId, vehicleType: vehicleType);
         if (submitResult?.listingFeeRequired == true) {
           lastError = 'LISTING_FEE_REQUIRED';
           return true;
@@ -1509,6 +1510,9 @@ class OnboardingController extends ChangeNotifier {
     notifyListeners();
     try {
       documentChecklist = await _repo.fetchDocumentStatus(vehicleId);
+      final f = documentChecklist?.listingFee;
+      FeeDebug.log('CHECKLIST',
+          'documents-status listing_fee -> ${f == null ? "NOT PRESENT" : "${FeeDebug.paise(f.amountPaise)} bypass=${f.bypassEnabled}"} | app vehicleType=$vehicleType | vehicle=$vehicleId');
     } catch (e) {
       LoggerService.error('Failed loading vehicle document checklist', error: e);
     } finally {
@@ -1581,7 +1585,7 @@ class OnboardingController extends ChangeNotifier {
     notifyListeners();
     try {
       await loadDocuments(vehicleId);
-      submitResult = await _repo.submitVehicleForReview(vehicleId);
+      submitResult = await _repo.submitVehicleForReview(vehicleId, vehicleType: vehicleType);
       await loadDocuments(vehicleId);
 
       if (submitResult?.listingFeeRequired == true) {
