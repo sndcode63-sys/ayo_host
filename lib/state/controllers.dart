@@ -35,32 +35,54 @@ class AuthController extends ChangeNotifier {
   String? get userPhone => user?.phone ?? host?.phone ?? currentPhone;
   String? get userEmail => user?.email ?? host?.email;
 
-  Future<void> checkSession() async {
+  Future<bool> checkSession() async {
     final isAuth = await _repo.isAuthenticated();
-    if (isAuth) {
-      final role = await SecureStorageService.getUserRole();
-      if (role?.toUpperCase() == 'CUSTOMER') {
+    if (!isAuth) {
+      user = null;
+      host = null;
+      onboardingStatus = null;
+      notifyListeners();
+      return false;
+    }
+
+    final role = await SecureStorageService.getUserRole();
+    if (role?.toUpperCase() == 'CUSTOMER') {
+      await _repo.logout();
+      user = null;
+      host = null;
+      onboardingStatus = null;
+      notifyListeners();
+      return false;
+    }
+
+    try {
+      user = await _repo.getAuthMe();
+      if (user == null) {
+        // Unauthorized or invalid token — credentials were cleared
+        await _repo.logout();
+        host = null;
+        onboardingStatus = null;
+        notifyListeners();
+        return false;
+      }
+      if (user!.role.toUpperCase() == 'CUSTOMER') {
         await _repo.logout();
         user = null;
         host = null;
         onboardingStatus = null;
         notifyListeners();
-        return;
+        return false;
       }
       try {
-        user = await _repo.getAuthMe();
-        if (user?.role.toUpperCase() == 'CUSTOMER') {
-          await _repo.logout();
-          user = null;
-          host = null;
-          onboardingStatus = null;
-          notifyListeners();
-          return;
-        }
         onboardingStatus = await _repo.getOnboardingStatus();
         host = onboardingStatus?.profile;
-        notifyListeners();
       } catch (_) {}
+      notifyListeners();
+      return true;
+    } catch (_) {
+      // Network/timeout/transient error while token is still stored:
+      // keep the user logged in rather than forcing re-login on cold start.
+      return true;
     }
   }
 
@@ -189,38 +211,6 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<bool> quickLoginHost() async {
-    loading = true;
-    error = null;
-    notifyListeners();
-
-    try {
-      final authResponse = await _repo.quickLoginHost();
-      user = authResponse.user;
-
-      try {
-        onboardingStatus = await _repo.getOnboardingStatus();
-        host = onboardingStatus?.profile;
-      } catch (_) {}
-
-      // Sync FCM token immediately on successful login
-      try {
-        PushService.syncTokenWithBackend();
-      } catch (_) {}
-
-      return true;
-    } catch (e) {
-      error = e.toString();
-      ToastService.showError('Login failed: $e');
-      return false;
-    } finally {
-      loading = false;
-      notifyListeners();
-    }
-  }
-
-
-
   Future<void> signOut() async {
     // 2. Deactivate FCM token on backend before local credentials are wiped
     try {
@@ -340,131 +330,108 @@ class DashboardController extends ChangeNotifier {
     }
     error = null;
     try {
-      final results = await Future.wait([
-        _repo.fetchVehicles().timeout(const Duration(seconds: 25)).catchError((e) {
+      EarningsStats? latestEarnings;
+
+      void rebuildStats() {
+        Handover? nextHandover;
+        if (upcomingTrips.isNotEmpty) {
+          final firstTrip = upcomingTrips.first;
+          final matchingVehicle = vehicles.where((v) => v.id == firstTrip.vehicleId).firstOrNull;
+          final handoverLoc = (matchingVehicle?.address?.isNotEmpty == true)
+              ? matchingVehicle!.address!
+              : (matchingVehicle?.name ?? firstTrip.vehicle);
+          nextHandover = Handover(
+            tripId: firstTrip.id,
+            vehicleName: firstTrip.vehicle,
+            guestName: firstTrip.customer.name,
+            timeLabel: DateFormat('MMM dd, hh:mm a').format(firstTrip.startTime),
+            location: handoverLoc,
+            countdown: _countdownLabel(firstTrip.startTime),
+          );
+        }
+
+        final activeCount = vehicles.where((v) => v.status == 'ACTIVE' || v.status == 'ON_TRIP').length;
+
+        stats = DashboardStats(
+          greeting: 'Welcome back,',
+          hostName: hostProfile?.firstName.isNotEmpty == true
+              ? hostProfile!.firstName
+              : (stats?.hostName ?? ''),
+          totalRevenue: latestEarnings?.total ?? stats?.totalRevenue ?? 0,
+          revenueChangePercent: latestEarnings?.changePercent ?? stats?.revenueChangePercent ?? 0,
+          pendingPayout: latestEarnings?.pendingPayout ?? stats?.pendingPayout ?? 0,
+          payoutDate: '',
+          activeRides: activeCount,
+          totalVehicles: vehicles.length,
+          occupancyPercent: vehicles.isEmpty ? 0 : ((activeCount / vehicles.length) * 100),
+          nextHandover: nextHandover,
+        );
+        notifyListeners();
+      }
+
+      await Future.wait([
+        _repo.fetchVehicles().timeout(const Duration(seconds: 15)).then((v) {
+          vehicles = v;
+          rebuildStats();
+        }).catchError((e) {
           LoggerService.error('Fetch vehicles error', error: e);
           vehiclesLoadFailed = true;
-          return vehicles; // keep the last known list instead of wiping it
         }),
-        TripsService.getUpcomingTrips().timeout(const Duration(seconds: 8)).catchError((e) {
+        TripsService.getUpcomingTrips().timeout(const Duration(seconds: 8)).then((t) {
+          upcomingTrips = t;
+          rebuildStats();
+        }).catchError((e) {
           LoggerService.error('Fetch upcoming trips error', error: e);
-          return upcomingTrips;
         }),
-        _repo.fetchProfile().timeout(const Duration(seconds: 8)).catchError((e) {
-          return hostProfile ??
-              const HostProfile(
-                id: '',
-                firstName: '',
-                lastName: '',
-                city: '',
-                bio: '',
-                step: 0,
-                isCompleted: false,
-              );
-        }),
-        HostService.getSupportConfig().timeout(const Duration(seconds: 5)).catchError((e) {
-          LoggerService.error('Fetch support config error', error: e);
-          return supportConfig ??
-              const SupportConfig(
-                whatsapp: '',
-                phone: '',
-                email: '',
-                whatsappLink: '',
-                telLink: '',
-              );
-        }),
-        HostService.getPlatformPolicies().timeout(const Duration(seconds: 5)).catchError((e) {
-          LoggerService.error('Fetch platform policies error', error: e);
-          return platformPolicies ??
-              const PlatformPolicies(
-                minRenterAge: 21,
-                cancellationFreeHours: 24,
-                coverageText: 'Comprehensive insurance with 24/7 roadside assistance.',
-                currency: 'INR',
-              );
-        }),
-        HostService.getOnboardingStatus().timeout(const Duration(seconds: 5)).catchError((e) {
+        _repo.fetchProfile().timeout(const Duration(seconds: 6)).then((p) {
+          if (p.firstName.isNotEmpty) {
+            hostProfile = p;
+            rebuildStats();
+          }
+        }).catchError((_) {}),
+        if (force || supportConfig == null)
+          HostService.getSupportConfig().timeout(const Duration(seconds: 5)).then((s) {
+            supportConfig = s;
+          }).catchError((e) {
+            LoggerService.error('Fetch support config error', error: e);
+          }),
+        if (force || platformPolicies == null)
+          HostService.getPlatformPolicies().timeout(const Duration(seconds: 5)).then((p) {
+            platformPolicies = p;
+          }).catchError((e) {
+            LoggerService.error('Fetch platform policies error', error: e);
+          }),
+        HostService.getOnboardingStatus().timeout(const Duration(seconds: 5)).then((onb) {
+          if (onb.kycStatus.isNotEmpty && onb.kycStatus != 'NOT_STARTED') {
+            onboardingStatus = onb;
+          } else if (onboardingStatus == null) {
+            onboardingStatus = onb;
+          }
+          notifyListeners();
+        }).catchError((e) {
           LoggerService.error('Fetch onboarding status error', error: e);
-          return onboardingStatus ??
-              const OnboardingStatus(
-                onboardingCompleted: false,
-                currentStep: '1',
-                profileCompleted: false,
-                payoutCompleted: false,
-                kycStatus: 'NOT_STARTED',
-              );
         }),
-        HostService.getPaymentsConfig().timeout(const Duration(seconds: 5)).catchError((e) {
-          LoggerService.error('Fetch payments config error', error: e);
-          return paymentsConfig ??
-              const PaymentsConfig(
-                keyId: '',
-                currency: 'INR',
-                name: 'AYO Host Platform',
-                description: 'Host Listing & Verification Payment',
-              );
-        }),
-        TripsService.getActiveTrips().timeout(const Duration(seconds: 8)).catchError((e) {
+        if (force || paymentsConfig == null)
+          HostService.getPaymentsConfig().timeout(const Duration(seconds: 5)).then((p) {
+            paymentsConfig = p;
+          }).catchError((e) {
+            LoggerService.error('Fetch payments config error', error: e);
+          }),
+        TripsService.getActiveTrips().timeout(const Duration(seconds: 8)).then((t) {
+          activeTrips = t;
+          notifyListeners();
+        }).catchError((e) {
           LoggerService.error('Fetch active trips error', error: e);
-          return activeTrips;
         }),
-        HostService.getEarnings().timeout(const Duration(seconds: 8)).catchError((e) {
+        HostService.getEarnings().timeout(const Duration(seconds: 8)).then((e) {
+          latestEarnings = e;
+          rebuildStats();
+        }).catchError((e) {
           LoggerService.info('Earnings unavailable for dashboard: $e');
-          return const EarningsStats();
         }),
       ]);
 
-      vehicles = results[0] as List<Vehicle>;
-      upcomingTrips = results[1] as List<Trip>;
-      final profile = results[2] as HostProfile;
-      if (profile.firstName.isNotEmpty) {
-        hostProfile = profile;
-      }
-      supportConfig = results[3] as SupportConfig;
-      platformPolicies = results[4] as PlatformPolicies;
-      final onb = results[5] as OnboardingStatus;
-      if (onb.kycStatus.isNotEmpty && onb.kycStatus != 'NOT_STARTED') {
-        onboardingStatus = onb;
-      } else if (onboardingStatus == null) {
-        onboardingStatus = onb;
-      }
-      paymentsConfig = results[6] as PaymentsConfig;
-      activeTrips = results[7] as List<Trip>;
-      final earnings = results[8] as EarningsStats?;
-
-      Handover? nextHandover;
-      if (upcomingTrips.isNotEmpty) {
-        final firstTrip = upcomingTrips.first;
-        final matchingVehicle = vehicles.where((v) => v.id == firstTrip.vehicleId).firstOrNull;
-        final handoverLoc = (matchingVehicle?.address?.isNotEmpty == true)
-            ? matchingVehicle!.address!
-            : (matchingVehicle?.name ?? firstTrip.vehicle);
-        nextHandover = Handover(
-          tripId: firstTrip.id,
-          vehicleName: firstTrip.vehicle,
-          guestName: firstTrip.customer.name,
-          timeLabel: DateFormat('MMM dd, hh:mm a').format(firstTrip.startTime),
-          location: handoverLoc,
-          countdown: _countdownLabel(firstTrip.startTime),
-        );
-      }
-
-      final activeCount = vehicles.where((v) => v.status == 'ACTIVE' || v.status == 'ON_TRIP').length;
-
-      stats = DashboardStats(
-        greeting: 'Welcome back,',
-        hostName: hostProfile?.firstName.isNotEmpty == true
-            ? hostProfile!.firstName
-            : (stats?.hostName ?? ''),
-        totalRevenue: earnings?.total ?? stats?.totalRevenue ?? 0,
-        revenueChangePercent: earnings?.changePercent ?? stats?.revenueChangePercent ?? 0,
-        pendingPayout: earnings?.pendingPayout ?? stats?.pendingPayout ?? 0,
-        payoutDate: '',
-        activeRides: activeCount,
-        totalVehicles: vehicles.length,
-        occupancyPercent: vehicles.isEmpty ? 0 : ((activeCount / vehicles.length) * 100),
-        nextHandover: nextHandover,
-      );
+      rebuildStats();
     } catch (e) {
       error = e.toString();
     } finally {
@@ -473,6 +440,19 @@ class DashboardController extends ChangeNotifier {
       loading = false;
       notifyListeners();
     }
+  }
+
+  /// Fast trips-only refresh (avoids re-fetching vehicles/configs/earnings)
+  Future<void> refreshTrips() async {
+    try {
+      final results = await Future.wait([
+        TripsService.getUpcomingTrips().timeout(const Duration(seconds: 6)).catchError((_) => upcomingTrips),
+        TripsService.getActiveTrips().timeout(const Duration(seconds: 6)).catchError((_) => activeTrips),
+      ]);
+      upcomingTrips = results[0];
+      activeTrips = results[1];
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// QR handover scan via POST /trips/scan-handover
@@ -799,8 +779,11 @@ class OnboardingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Map storing uploaded legal document URLs ('RC', 'HOST_DL', 'INSURANCE', 'POLLUTION')
+  // Map storing uploaded legal document URLs ('RC', 'INSURANCE', 'POLLUTION')
   Map<String, String> uploadedDocUrls = {};
+  int get uploadedVehicleDocsCount => uploadedDocUrls.keys
+      .where((k) => k.toUpperCase() != 'DL' && k.toUpperCase() != 'HOST_DL')
+      .length;
 
   DocumentStatusChecklist? documentChecklist;
   List<VehicleDocument> get documents => (documentChecklist?.documents ?? [])
@@ -868,7 +851,7 @@ class OnboardingController extends ChangeNotifier {
   }
 
   double get effectiveHourlyRate =>
-      hourlyRate > 0 ? hourlyRate : (dailyRate > 0 ? (dailyRate / 10).roundToDouble() : 0);
+      hourlyRate > 0 ? hourlyRate : (dailyRate > 0 ? (dailyRate / 24).roundToDouble() : 0);
 
   // Minimum rental duration is 6 hours
   double get estimatedHourlyTrip => effectiveHourlyRate > 0 ? effectiveHourlyRate * 6 : 0;
@@ -1367,20 +1350,26 @@ class OnboardingController extends ChangeNotifier {
     try {
       final ratePaise = (dailyRate * 100).round();
       final hourlyRatePaise = hourlyRentals
-          ? ((hourlyRate > 0 ? hourlyRate : (dailyRate / 10).roundToDouble()) * 100).round()
+          ? ((hourlyRate > 0 ? hourlyRate : (dailyRate / 24).roundToDouble()) * 100).round()
           : 0;
       final validPhotos = photoUrls.where((u) => u.startsWith('http')).toList();
 
+      final normalizedType = vehicleType.trim().toUpperCase() == 'BIKE' ? 'BIKE' : 'CAR';
       final payload = <String, dynamic>{
-        'vehicle_type': vehicleType.toUpperCase(),
+        'vehicle_type': normalizedType,
+        'type': normalizedType,
+        'category': bodyType,
+        'body_type': bodyType,
+        'is_bike': normalizedType == 'BIKE',
         'make': make.trim(),
         'model': model.trim(),
         'year': yearInt,
-        'body_type': bodyType,
-        'transmission': transmission.trim().isEmpty ? 'Automatic' : transmission.trim(),
+        'transmission': transmission.trim().isEmpty ? (normalizedType == 'BIKE' ? 'Manual' : 'Automatic') : transmission.trim(),
         'registration_number': '${plateState.split(' - ').first} ${plate.trim().toUpperCase()}',
         'name': '${make.trim()} ${model.trim()}',
-        'description': 'Host vehicle listed on AYO platform.',
+        'description': normalizedType == 'BIKE'
+            ? 'Host bike listed on AYO platform.'
+            : 'Host vehicle listed on AYO platform.',
         // Send rates in PAISE (backend stores & expects paise)
         'daily_rate': ratePaise,
         'daily_rate_inr': dailyRate.toInt(),
@@ -1390,7 +1379,7 @@ class OnboardingController extends ChangeNotifier {
             : (ratePaise * 1.2).round(),
         'hourly_rate': hourlyRatePaise,
         'hourly_rate_inr': hourlyRentals
-            ? (hourlyRate > 0 ? hourlyRate.toInt() : (dailyRate / 10).round())
+            ? (hourlyRate > 0 ? hourlyRate.toInt() : (dailyRate / 24).round())
             : 0,
         'lat': lat,
         'lng': lng,
@@ -1404,6 +1393,16 @@ class OnboardingController extends ChangeNotifier {
         'drivetrain': drivetrain,
         'fuel_type': fuelType,
         'address': pickupAddress.trim(),
+        if (normalizedType == 'BIKE') ...{
+          'helmet_count': helmetCount,
+          'has_mobile_holder': hasMobileHolder,
+          'has_usb_charger': hasUsbCharger,
+          'amenities': [
+            if (helmetCount > 0) '$helmetCount Helmet${helmetCount > 1 ? "s" : ""} Provided',
+            if (hasMobileHolder) 'Mobile Holder',
+            if (hasUsbCharger) 'USB Charger',
+          ],
+        },
         'photos': validPhotos,
         'cover_photo_url': frontPhotoUrl.isNotEmpty ? frontPhotoUrl : (validPhotos.isNotEmpty ? validPhotos.first : null),
         'photo_categories': {
@@ -1432,49 +1431,53 @@ class OnboardingController extends ChangeNotifier {
         }
       }
 
-      // CRITICAL: Always PATCH vehicle specs so make, model, name, year, daily_rate, location, plate are stored permanently on backend!
       if (createdVehicleId.isNotEmpty) {
-        try {
-          await _repo.updateVehicleListing(createdVehicleId, payload);
-        } catch (e) {
-          LoggerService.warning('Vehicle specs patch warning: $e');
-        }
+        VehicleTypeCache.set(
+          createdVehicleId,
+          type: normalizedType,
+          bodyType: bodyType,
+        );
       }
 
+      // Run specs patch, photo batch confirmation, and document confirmations IN PARALLEL
       if (createdVehicleId.isNotEmpty) {
-        // Batch confirm photos with official uppercase categories (COVER, REAR_TRUNK, FRONT_LEFT, REAR_RIGHT, INTERIOR, INTERIOR_REAR, OTHER)
-        try {
-          final photosBatch = <Map<String, String>>[];
-          if (frontPhotoUrl.isNotEmpty) photosBatch.add({'url': frontPhotoUrl, 'category': 'COVER'});
-          if (rearPhotoUrl.isNotEmpty) photosBatch.add({'url': rearPhotoUrl, 'category': 'REAR_TRUNK'});
-          if (frontLeftPhotoUrl.isNotEmpty) photosBatch.add({'url': frontLeftPhotoUrl, 'category': 'FRONT_LEFT'});
-          if (rearRightPhotoUrl.isNotEmpty) photosBatch.add({'url': rearRightPhotoUrl, 'category': 'REAR_RIGHT'});
-          if (interiorPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorPhotoUrl, 'category': 'INTERIOR'});
-          if (interiorRearPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorRearPhotoUrl, 'category': 'INTERIOR_REAR'});
-          for (final u in additionalPhotoUrls) {
-            if (u.isNotEmpty) photosBatch.add({'url': u, 'category': 'OTHER'});
-          }
-          if (photosBatch.isNotEmpty) {
-            await HostService.confirmPhotosBatch(vehicleId: createdVehicleId, photos: photosBatch);
-          }
-          VehiclePhotosCache.set(createdVehicleId, photoUrls);
-        } catch (_) {}
-
-        // Confirm vehicle documents with backend (RC, INSURANCE, POLLUTION only - DL is on Host Profile)
-        for (final entry in uploadedDocUrls.entries) {
-          if (entry.key.toUpperCase() == 'DL' || entry.key.toUpperCase() == 'HOST_DL') continue;
-          await confirmDocument(
-            vehicleId: createdVehicleId,
-            type: entry.key,
-            url: entry.value,
-          );
+        final photosBatch = <Map<String, String>>[];
+        if (frontPhotoUrl.isNotEmpty) photosBatch.add({'url': frontPhotoUrl, 'category': 'COVER'});
+        if (rearPhotoUrl.isNotEmpty) photosBatch.add({'url': rearPhotoUrl, 'category': 'REAR_TRUNK'});
+        if (frontLeftPhotoUrl.isNotEmpty) photosBatch.add({'url': frontLeftPhotoUrl, 'category': 'FRONT_LEFT'});
+        if (rearRightPhotoUrl.isNotEmpty) photosBatch.add({'url': rearRightPhotoUrl, 'category': 'REAR_RIGHT'});
+        if (interiorPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorPhotoUrl, 'category': 'INTERIOR'});
+        if (interiorRearPhotoUrl.isNotEmpty) photosBatch.add({'url': interiorRearPhotoUrl, 'category': 'INTERIOR_REAR'});
+        for (final u in additionalPhotoUrls) {
+          if (u.isNotEmpty) photosBatch.add({'url': u, 'category': 'OTHER'});
         }
+        VehiclePhotosCache.set(createdVehicleId, photoUrls);
 
-        // Fetch document status checklist
-        await loadDocuments(createdVehicleId);
+        final docEntries = uploadedDocUrls.entries
+            .where((e) => e.key.toUpperCase() != 'DL' && e.key.toUpperCase() != 'HOST_DL')
+            .toList();
 
-        // Submit vehicle for admin review or prepare listing fee gate
-        submitResult = await _repo.submitVehicleForReview(createdVehicleId, vehicleType: vehicleType);
+        await Future.wait([
+          _repo.updateVehicleListing(createdVehicleId, payload).catchError((e) {
+            LoggerService.warning('Vehicle specs patch warning: $e');
+            return <String, dynamic>{};
+          }),
+          if (photosBatch.isNotEmpty)
+            HostService.confirmPhotosBatch(vehicleId: createdVehicleId, photos: photosBatch)
+                .catchError((_) {}),
+          ...docEntries.map((entry) => confirmDocument(
+                vehicleId: createdVehicleId,
+                type: entry.key,
+                url: entry.value,
+              ).catchError((_) {})),
+        ]);
+
+        // Fetch document status checklist & submit vehicle in parallel
+        final submitFutures = await Future.wait([
+          loadDocuments(createdVehicleId),
+          _repo.submitVehicleForReview(createdVehicleId, vehicleType: vehicleType),
+        ]);
+        submitResult = submitFutures[1] as SubmitVehicleResult;
         if (submitResult?.listingFeeRequired == true) {
           lastError = 'LISTING_FEE_REQUIRED';
           return true;
@@ -1646,9 +1649,6 @@ class NotificationController extends ChangeNotifier {
   int _page = 1;
   static const _limit = 20;
 
-  final Set<String> _shownNotificationIds = <String>{};
-  bool _initializedShownIds = false;
-
   void reset() {
     items = [];
     unread = 0;
@@ -1657,8 +1657,6 @@ class NotificationController extends ChangeNotifier {
     hasMore = false;
     error = null;
     _page = 1;
-    _shownNotificationIds.clear();
-    _initializedShownIds = false;
     notifyListeners();
   }
 
@@ -1667,52 +1665,6 @@ class NotificationController extends ChangeNotifier {
   Future<void> refreshUnread() async {
     unread = items.where((e) => !e.isRead).length;
     notifyListeners();
-  }
-
-  /// Checks for new unread notifications and triggers system-level push notification banners
-  Future<void> _notifyNewIncoming(List<AppNotification> fetchedItems) async {
-    if (!_initializedShownIds) {
-      _shownNotificationIds.addAll(await SecureStorageService.getShownNotificationIds());
-      _initializedShownIds = true;
-    }
-
-    if (_shownNotificationIds.isEmpty) {
-      final unreadList = fetchedItems.where((e) => !e.isRead).toList();
-      for (final item in fetchedItems) {
-        _shownNotificationIds.add(item.id);
-      }
-      if (unreadList.isNotEmpty) {
-        final top = unreadList.first;
-        await PushService.showLocalNotification(
-          id: top.id.hashCode,
-          title: top.title,
-          body: top.body,
-          payload: top.type,
-        );
-      }
-      await SecureStorageService.markNotificationsShown(_shownNotificationIds);
-      return;
-    }
-
-    final newlyArrived = <AppNotification>[];
-    for (final item in fetchedItems) {
-      if (!item.isRead && !_shownNotificationIds.contains(item.id)) {
-        newlyArrived.add(item);
-      }
-    }
-
-    if (newlyArrived.isNotEmpty) {
-      for (final n in newlyArrived) {
-        _shownNotificationIds.add(n.id);
-        await PushService.showLocalNotification(
-          id: n.id.hashCode,
-          title: n.title,
-          body: n.body,
-          payload: n.type,
-        );
-      }
-      await SecureStorageService.markNotificationsShown(newlyArrived.map((e) => e.id));
-    }
   }
 
   Future<void> load({bool silent = false}) async {
@@ -1727,7 +1679,6 @@ class NotificationController extends ChangeNotifier {
       hasMore = page.hasMore;
       _page = 1;
       await refreshUnread();
-      await _notifyNewIncoming(page.items);
     } catch (e) {
       if (!silent) {
         error = 'Could not load notifications. Pull down to try again.';
@@ -1741,7 +1692,7 @@ class NotificationController extends ChangeNotifier {
     }
   }
 
-  /// Periodic background sync: checks API for new alerts and triggers push notifications
+  /// Periodic background sync: checks API for new alerts without local notification spam
   Future<void> syncLatestNotifications() async {
     try {
       final page = await NotificationService.list(page: 1, limit: 10);
@@ -1752,7 +1703,6 @@ class NotificationController extends ChangeNotifier {
           items = [...brandNew, ...items];
           await refreshUnread();
         }
-        await _notifyNewIncoming(page.items);
       }
     } catch (e) {
       LoggerService.info('Sync latest notifications note: $e');
@@ -1765,14 +1715,6 @@ class NotificationController extends ChangeNotifier {
     if (!notif.isRead) {
       unread += 1;
     }
-    _shownNotificationIds.add(notif.id);
-    SecureStorageService.markNotificationsShown([notif.id]);
-    PushService.showLocalNotification(
-      id: notif.id.hashCode,
-      title: notif.title,
-      body: notif.body,
-      payload: notif.type,
-    );
     notifyListeners();
   }
 
@@ -1835,11 +1777,6 @@ class NotificationController extends ChangeNotifier {
     );
     items = [notif, ...items];
     unread += 1;
-    PushService.showLocalNotification(
-      title: notif.title,
-      body: notif.body,
-      payload: type,
-    );
     notifyListeners();
   }
 
@@ -1898,6 +1835,7 @@ class EarningsController extends ChangeNotifier {
     stats = null;
     loading = false;
     error = null;
+    HostService.clearVehicleCache();
     notifyListeners();
   }
 

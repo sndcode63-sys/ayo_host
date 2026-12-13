@@ -35,10 +35,21 @@ class _UpcomingTripsScreenState extends State<UpcomingTripsScreen> {
   }
 
   Future<void> _loadTrips() async {
-    setState(() => _isLoading = true);
+    final dash = context.read<DashboardController>();
+    final hasCached = dash.upcomingTrips.isNotEmpty ||
+        dash.activeTrips.isNotEmpty ||
+        _completedTrips.isNotEmpty;
+    if (!hasCached) {
+      setState(() => _isLoading = true);
+    }
     try {
-      await context.read<DashboardController>().load();
-      final completed = await TripsService.getCompletedTrips();
+      final results = await Future.wait([
+        dash.refreshTrips(),
+        TripsService.getCompletedTrips()
+            .timeout(const Duration(seconds: 6))
+            .catchError((_) => _completedTrips),
+      ]);
+      final completed = results[1] as List<Trip>;
       if (mounted) {
         setState(() {
           _completedTrips = completed;
@@ -273,7 +284,7 @@ class _TripCard extends StatelessWidget {
     final vehiclePlate = trip.vehiclePlate;
     final customerName = trip.customer.name.isNotEmpty ? trip.customer.name : 'Customer';
     final customerPhone = trip.customer.phone.isNotEmpty ? trip.customer.phone : '+91 Verified Guest';
-    final timeFormatted = DateFormat('hh:mm a • Today').format(trip.startTime);
+    final timeFormatted = DateFormat('hh:mm a • dd MMM').format(trip.startTime.toLocal());
 
     return Container(
       decoration: BoxDecoration(
@@ -377,6 +388,33 @@ class _TripCard extends StatelessWidget {
             icon: Icons.access_time_rounded,
             text: isActive ? 'Started at: $timeFormatted' : 'Time: $timeFormatted',
           ),
+          if (trip.cashDuePaise > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.payments_outlined, size: 16, color: Color(0xFFB45309)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Collect at Pickup: ₹${trip.cashDuePaise ~/ 100} (Cash / UPI)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
 
           // Action Button

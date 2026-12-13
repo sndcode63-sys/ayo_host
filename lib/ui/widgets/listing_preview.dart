@@ -282,7 +282,7 @@ class ListingPreviewCard extends StatelessWidget {
                   ),
                 _PreviewRow(label: 'Host Delivery', value: ob.hostDelivery ? 'Available' : 'Not offered'),
                 _PreviewRow(label: 'Photos', value: '${photos.length} uploaded · ${ob.mandatoryPhotosCount} / ${ob.targetMandatoryPhotosCount} mandatory'),
-                _PreviewRow(label: 'Documents', value: '${ob.uploadedDocUrls.length} / 4 uploaded'),
+                _PreviewRow(label: 'Documents', value: '${ob.uploadedVehicleDocsCount} / 3 uploaded'),
               ],
             ),
           ),

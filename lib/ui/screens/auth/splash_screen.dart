@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import '../../../core/services/secure_storage_service.dart';
 import '../../../core/utils/animation_utils.dart';
 import '../../../data/services/auth_service.dart';
-import '../../../data/services/host_service.dart';
 import '../../../state/controllers.dart';
 import '../dashboard/main_shell.dart';
 import '../onboarding/host_profile_setup_screen.dart';
@@ -25,7 +24,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   static const Color _ayoRed = Color(0xFFFF1E2E);
-  static const Duration _minDisplay = Duration(milliseconds: 1800);
+  static const Duration _minDisplay = Duration(milliseconds: 600);
 
   late final AnimationController _animController;
   late final Animation<double> _logoScale;
@@ -45,7 +44,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 600),
     );
 
     _logoScale = Tween<double>(begin: 0.65, end: 1.0).animate(
@@ -124,26 +123,34 @@ class _SplashScreenState extends State<SplashScreen>
 
       if (!isAuth || role?.toUpperCase() == 'CUSTOMER') {
         if (role?.toUpperCase() == 'CUSTOMER') {
-          await AuthService.logout();
+          unawaited(AuthService.logout());
         }
         targetRoute = SignInScreen.route;
       } else {
         try {
           final auth = context.read<AuthController>();
-          await auth.checkSession();
+          final validSession = await auth.checkSession().timeout(
+                const Duration(seconds: 12),
+                onTimeout: () => true,
+              );
           if (!mounted) return;
 
-          final status = auth.onboardingStatus ??
-              await HostService.getOnboardingStatus();
-          if (!mounted) return;
+          if (!validSession) {
+            targetRoute = SignInScreen.route;
+          } else if (auth.user == null) {
+            // Token exists in storage, but /auth/me timed out or device is offline.
+            // Keep session active and let MainShell sync in background.
+            targetRoute = MainShell.route;
+          } else {
+            final status = auth.onboardingStatus;
+            final hasProfile = status == null ||
+                status.profileCompleted ||
+                (status.profile != null && status.profile!.firstName.isNotEmpty) ||
+                (auth.user?.name != null && auth.user!.name!.isNotEmpty);
 
-          final hasProfile = status.profileCompleted ||
-              (status.profile != null &&
-                  status.profile!.firstName.isNotEmpty) ||
-              (auth.user?.name != null && auth.user!.name!.isNotEmpty);
-
-          targetRoute =
-              hasProfile ? MainShell.route : HostProfileSetupScreen.route;
+            targetRoute =
+                hasProfile ? MainShell.route : HostProfileSetupScreen.route;
+          }
         } catch (_) {
           targetRoute = MainShell.route;
         }
@@ -264,7 +271,7 @@ class _SplashScreenState extends State<SplashScreen>
                               child: Container(
                                 width: 130,
                                 height: 130,
-                                padding: const EdgeInsets.all(22),
+                                padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(34),

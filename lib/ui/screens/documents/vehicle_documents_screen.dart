@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +15,6 @@ import '../../../data/services/host_service.dart';
 import '../../../state/controllers.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/cards.dart';
-import '../../widgets/inputs.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/app_image_view.dart';
 import '../dashboard/main_shell.dart';
@@ -50,10 +50,10 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
         _ => Icons.description_outlined,
       };
 
-  Future<void> _pickAndUploadDoc(String docType) async {
+  Future<void> _pickAndUploadDoc(String docType, {ImageSource source = ImageSource.gallery}) async {
     final picker = ImagePicker();
     final XFile? picked = await picker.pickImage(
-      source: ImageSource.gallery,
+      source: source,
       imageQuality: 85,
     );
     if (picked == null || !mounted) return;
@@ -80,9 +80,47 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
         url: url,
         fileName: picked.name,
       );
-      ToastService.showSuccess('$docType document uploaded to Google Cloud Storage!');
+      ToastService.showSuccess('$docType document uploaded to Ayo storage!');
     } catch (e) {
       ToastService.showError('Document upload failed: $e');
+    } finally {
+      if (mounted) setState(() => _uploadingDoc = false);
+    }
+  }
+
+  Future<void> _pickAndUploadPdfDoc(String docType) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      if (result == null || result.files.single.path == null || !mounted) return;
+
+      final file = File(result.files.single.path!);
+      final fileName = result.files.single.name;
+      final ob = context.read<OnboardingController>();
+      final vId = widget.vehicleId ?? ob.createdVehicleId;
+
+      setState(() => _uploadingDoc = true);
+      final String url;
+      if (vId.isNotEmpty) {
+        url = await HostService.uploadVehicleDocumentGcs(
+          vehicleId: vId,
+          file: file,
+          docType: docType,
+        );
+      } else {
+        url = await HostService.uploadImageToGcs(file);
+      }
+      await ob.confirmDocument(
+        vehicleId: vId,
+        type: docType,
+        url: url,
+        fileName: fileName,
+      );
+      ToastService.showSuccess('$docType file ($fileName) uploaded to Ayo storage!');
+    } catch (e) {
+      ToastService.showError('File selection failed: $e');
     } finally {
       if (mounted) setState(() => _uploadingDoc = false);
     }
@@ -142,13 +180,13 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
                 child: ListTile(
                   leading: const CircleAvatar(
                     backgroundColor: AppColors.primarySoft,
-                    child: Icon(Icons.photo_library_rounded, color: AppColors.primary),
+                    child: Icon(Icons.camera_alt_rounded, color: AppColors.primary),
                   ),
-                  title: const Text('Choose Photo from Gallery'),
-                  subtitle: Text('Pick $docType image or document from phone'),
+                  title: const Text('Take Photo with Camera'),
+                  subtitle: Text('Capture $docType photo using phone camera'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _pickAndUploadDoc(docType);
+                    _pickAndUploadDoc(docType, source: ImageSource.camera);
                   },
                 ),
               ),
@@ -158,13 +196,29 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
                 child: ListTile(
                   leading: const CircleAvatar(
                     backgroundColor: AppColors.primarySoft,
-                    child: Icon(Icons.link_rounded, color: AppColors.primary),
+                    child: Icon(Icons.photo_library_rounded, color: AppColors.primary),
                   ),
-                  title: const Text('Paste Document URL'),
-                  subtitle: const Text('Enter GCS or HTTPS URL'),
+                  title: const Text('Choose Photo from Gallery'),
+                  subtitle: Text('Pick $docType image from phone gallery'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _showUrlInputDialog(context, docType);
+                    _pickAndUploadDoc(docType, source: ImageSource.gallery);
+                  },
+                ),
+              ),
+              const Divider(),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.primarySoft,
+                    child: Icon(Icons.picture_as_pdf_rounded, color: AppColors.primary),
+                  ),
+                  title: const Text('Upload PDF File'),
+                  subtitle: Text('Select $docType PDF or file from device'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickAndUploadPdfDoc(docType);
                   },
                 ),
               ),
@@ -175,51 +229,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
     );
   }
 
-  void _showUrlInputDialog(BuildContext context, String docType) {
-    final urlController = TextEditingController();
-    final vId = widget.vehicleId ?? context.read<OnboardingController>().createdVehicleId;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Upload $docType Document URL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Enter GCS / Document URL for $docType:', style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 10),
-            AppTextField(
-              hint: 'https://storage.googleapis.com/ayo-rentals/.../doc.pdf',
-              controller: urlController,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () async {
-              final url = urlController.text.trim();
-              if (url.isNotEmpty) {
-                Navigator.pop(ctx);
-                await context.read<OnboardingController>().confirmDocument(
-                      vehicleId: vId,
-                      type: docType,
-                      url: url,
-                      fileName: '${docType.toLowerCase()}_file.pdf',
-                    );
-              }
-            },
-            child: const Text('Save Document', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   void dispose() {
@@ -385,7 +395,7 @@ class _VehicleDocumentsScreenState extends State<VehicleDocumentsScreen> {
                 ),
               )
             else if (docs.isEmpty) ...[
-              for (final type in ['RC', 'DL', 'INSURANCE', 'POLLUTION'])
+              for (final type in ['RC', 'INSURANCE', 'POLLUTION'])
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: AppCard(

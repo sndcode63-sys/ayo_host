@@ -932,6 +932,34 @@ class _ScanHandoverScreenState extends State<ScanHandoverScreen>
                 ),
               ),
 
+              if (trip != null && trip.cashDuePaise > 0) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.payments_outlined, color: Color(0xFFB45309), size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Cash Due at Pickup: ₹${trip.cashDuePaise ~/ 100} (Confirm collected)',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               const Spacer(),
 
               // Back to Trips Button

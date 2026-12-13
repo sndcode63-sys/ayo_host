@@ -242,9 +242,17 @@ class _ErrorInterceptor extends Interceptor {
       case DioExceptionType.badResponse:
         final statusCode = err.response?.statusCode;
         if (statusCode == 401) {
-          // Keep session persistent — do NOT wipe secure storage or force logout.
-          // Only manual logout by user purges credentials.
+          final path = err.requestOptions.path;
+          final isAuthEndpoint = path.contains('/auth/send-otp') ||
+              path.contains('/auth/verify-otp') ||
+              path.contains('/auth/retry-otp') ||
+              path.contains('/auth/exchange');
           LoggerService.warning('401 response for: ${err.requestOptions.uri}');
+          if (!isAuthEndpoint) {
+            SecureStorageService.clearAll().then((_) {
+              ApiClient.onUnauthorized?.call();
+            });
+          }
         } else if (statusCode == 403) {
           if (responseData is Map && responseData['error'] is Map && responseData['error']['code'] == 'INSUFFICIENT_ROLE') {
             errorMessage = 'Access denied: Host account role required. This account is registered as Customer on the backend.';

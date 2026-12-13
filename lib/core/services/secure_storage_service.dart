@@ -23,9 +23,13 @@ class SecureStorageService {
   }
 
   static Future<String?> getAccessToken() async {
-    final token = await _storage.read(key: _accessTokenKey);
-    if (token != null && token.isNotEmpty) return token;
-    return await _storage.read(key: _jwtTokenKey);
+    try {
+      final token = await _storage.read(key: _accessTokenKey);
+      if (token != null && token.isNotEmpty) return token;
+      return await _storage.read(key: _jwtTokenKey);
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<void> saveUserId(String userId) async {

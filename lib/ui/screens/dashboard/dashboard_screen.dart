@@ -1196,6 +1196,32 @@ class _TripActionCard extends StatelessWidget {
           Text('Guest: ${trip.customer.name}', style: AppText.body.copyWith(fontSize: 11.5)),
           Text('${fmt.format(trip.startTime.toLocal())} → ${fmt.format(trip.endTime.toLocal())}',
               style: AppText.body.copyWith(fontSize: 11, color: AppColors.textMuted)),
+          if (trip.cashDuePaise > 0) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.payments_outlined, size: 14, color: Color(0xFFB45309)),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Collect at Pickup: ₹${trip.cashDuePaise ~/ 100} (Cash / UPI)',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,

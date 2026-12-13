@@ -11,8 +11,8 @@ void main() {
 
     expect(find.text('AYO'), findsOneWidget);
 
-    // Let the splash auto-navigation timer complete.
-    await tester.pump(const Duration(milliseconds: 2300));
-    await tester.pump(const Duration(milliseconds: 500));
+    // Let the splash auto-navigation timer complete (600ms animation).
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 300));
   });
 }

@@ -56,7 +56,7 @@ class PickupLocationPickerCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         'Where guests will pick up your vehicle',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11),
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 11),
                       ),
                     ],
                   ),
@@ -153,22 +153,43 @@ class PickupLocationPickerCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                minimumSize: const Size(double.infinity, 42),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              icon: const Icon(Icons.edit_location_alt_rounded, size: 16),
-              label: const Text('Change Location (4 Options)', style: TextStyle(fontSize: 12)),
-              onPressed: () => _showLocationOptionsSheet(context),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.textPrimary,
+                      side: BorderSide(color: AppColors.cardBorder),
+                      minimumSize: const Size(0, 42),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.edit_rounded, size: 15),
+                    label: const Text('Edit Address', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    onPressed: () => _showManualAddressDialog(context),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      minimumSize: const Size(0, 42),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.edit_location_alt_rounded, size: 15),
+                    label: const Text('Change Method', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    onPressed: () => _showLocationOptionsSheet(context),
+                  ),
+                ),
+              ],
             ),
           ] else ...[
             // 4 Clear Options to set address
             const Text(
               'Select one of the 4 methods below to set vehicle pickup location:',
-              style: TextStyle(color: Color(0xFFC7CAD1), fontSize: 11),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
             ),
             const SizedBox(height: 12),
             _OptionTile(

@@ -248,51 +248,25 @@ class AuthService {
     }
   }
 
-  static Future<AuthResponse> quickLogin({String role = 'HOST'}) async {
-    try {
-      LoggerService.info('Performing quick login as $role');
-
-      final response = await ApiClient.instance.post(
-        ApiConfig.authQuickLogin,
-        data: {'role': role},
-      );
-
-      final authResponse = AuthResponse.fromJson(response['data']);
-
-      if (authResponse.user.role.toUpperCase() == 'CUSTOMER') {
-        LoggerService.warning('Blocked customer account login on Host app: ${authResponse.user.id}');
-        ToastService.showError(
-          'This mobile number is already registered as a Customer. Please use a Host account or register with a different number.',
-        );
-        throw Exception(
-          'This mobile number is already registered as a Customer. Please use a Host account or register with a different number.',
-        );
-      }
-
-      await SecureStorageService.saveAccessToken(authResponse.accessToken);
-      await SecureStorageService.saveUserId(authResponse.user.id);
-      await SecureStorageService.saveUserRole(authResponse.user.role);
-
-      LoggerService.info('Quick login success for host: ${authResponse.user.id}');
-      ToastService.showSuccess('Host authenticated successfully');
-
-      return authResponse;
-    } catch (e) {
-      LoggerService.error('Failed to perform quick login', error: e);
-      rethrow;
-    }
-  }
-
   static Future<User?> getAuthMe() async {
     try {
       final response = await ApiClient.instance.get(ApiConfig.authMe);
       if (response['data'] != null && response['data'] is Map<String, dynamic>) {
         return User.fromJson(response['data'] as Map<String, dynamic>);
       }
-      return null;
+      throw Exception('Invalid /auth/me response payload');
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      if (code == 401) {
+        LoggerService.warning('Session unauthorized (401) on /auth/me — clearing stored credentials');
+        await SecureStorageService.clearAll();
+        return null;
+      }
+      LoggerService.error('Network/server error fetching /auth/me (status: $code)', error: e);
+      rethrow;
     } catch (e) {
-      LoggerService.error('Failed to fetch /auth/me', error: e);
-      return null;
+      LoggerService.error('Failed to parse /auth/me', error: e);
+      rethrow;
     }
   }
 

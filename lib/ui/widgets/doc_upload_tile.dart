@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -51,7 +52,7 @@ class _DocUploadTileState extends State<DocUploadTile> {
 
   Future<void> _choose() async {
     if (_uploading) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final mode = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Padding(
@@ -71,7 +72,7 @@ class _DocUploadTileState extends State<DocUploadTile> {
                 child: ListTile(
                   leading: const Icon(Icons.photo_camera_outlined, color: AppColors.textPrimary),
                   title: Text('Take a photo', style: AppText.input),
-                  onTap: () => Navigator.pop(ctx, ImageSource.camera),
+                  onTap: () => Navigator.pop(ctx, 'CAMERA'),
                 ),
               ),
               Material(
@@ -79,7 +80,15 @@ class _DocUploadTileState extends State<DocUploadTile> {
                 child: ListTile(
                   leading: const Icon(Icons.photo_library_outlined, color: AppColors.textPrimary),
                   title: Text('Choose from gallery', style: AppText.input),
-                  onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+                  onTap: () => Navigator.pop(ctx, 'GALLERY'),
+                ),
+              ),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.textPrimary),
+                  title: Text('Upload PDF / File', style: AppText.input),
+                  onTap: () => Navigator.pop(ctx, 'PDF'),
                 ),
               ),
             ],
@@ -87,24 +96,39 @@ class _DocUploadTileState extends State<DocUploadTile> {
         ),
       ),
     );
-    if (source == null) return;
+    if (mode == null) return;
 
-    final XFile? picked = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 80,
-      maxWidth: 1800,
-      preferredCameraDevice: widget.selfie ? CameraDevice.front : CameraDevice.rear,
-    );
-    if (picked == null) return;
+    File? selectedFile;
+    if (mode == 'CAMERA' || mode == 'GALLERY') {
+      final XFile? picked = await ImagePicker().pickImage(
+        source: mode == 'CAMERA' ? ImageSource.camera : ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1800,
+        preferredCameraDevice: widget.selfie ? CameraDevice.front : CameraDevice.rear,
+      );
+      if (picked != null) {
+        selectedFile = File(picked.path);
+      }
+    } else if (mode == 'PDF') {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      if (result != null && result.files.single.path != null) {
+        selectedFile = File(result.files.single.path!);
+      }
+    }
+
+    if (selectedFile == null) return;
 
     setState(() {
-      _localPath = picked.path;
+      _localPath = selectedFile!.path;
       _uploading = true;
     });
     try {
       final key = await HostService.uploadHostDocument(
         documentType: widget.documentType,
-        file: File(picked.path),
+        file: selectedFile,
       );
       if (!mounted) return;
       setState(() => _key = key);

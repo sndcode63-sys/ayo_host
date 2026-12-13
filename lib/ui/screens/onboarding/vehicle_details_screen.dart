@@ -561,7 +561,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                               ? (ob.effectiveHourlyRate > 0
                                   ? '₹${ob.effectiveHourlyRate.toInt()}/hr · 6 hr minimum'
                                   : (ob.dailyRate > 0
-                                      ? '₹${(ob.dailyRate / 10).round()}/hr · 6 hr minimum'
+                                      ? '₹${(ob.dailyRate / 24).round()}/hr · 6 hr minimum'
                                       : 'Calculated from daily rate · 6 hr minimum'))
                               : 'Enable hourly bookings alongside daily rentals',
                           style: AppText.body.copyWith(
@@ -602,7 +602,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                               ob.effectiveHourlyRate > 0
                                   ? '₹${ob.effectiveHourlyRate.toInt()} / hr'
                                   : (ob.dailyRate > 0
-                                      ? '₹${(ob.dailyRate / 10).round()} / hr'
+                                      ? '₹${(ob.dailyRate / 24).round()} / hr'
                                       : 'Set daily rate above'),
                               style: AppText.screenTitle.copyWith(
                                 fontSize: ob.effectiveHourlyRate > 0 || ob.dailyRate > 0 ? 20 : 15,
@@ -632,7 +632,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     if (ob.effectiveHourlyRate > 0 || ob.dailyRate > 0) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Minimum trip earnings: ₹${((ob.effectiveHourlyRate > 0 ? ob.effectiveHourlyRate : (ob.dailyRate / 10).roundToDouble()) * 6).toInt()} (calculated in Indian Rupees ₹)',
+                        'Minimum trip earnings: ₹${((ob.effectiveHourlyRate > 0 ? ob.effectiveHourlyRate : (ob.dailyRate / 24).roundToDouble()) * 6).toInt()} (calculated in Indian Rupees ₹)',
                         style: AppText.body.copyWith(fontSize: 11, color: AppColors.textSecondary),
                       ),
                     ],

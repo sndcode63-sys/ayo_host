@@ -152,6 +152,24 @@ class VehiclePhotosCache {
   }
 }
 
+class VehicleTypeCache {
+  static final Map<String, String> _typeCache = {};
+  static final Map<String, String> _bodyTypeCache = {};
+
+  static void set(String vehicleId, {required String type, String? bodyType}) {
+    final vId = vehicleId.trim();
+    if (vId.isEmpty) return;
+    final cleanType = type.trim().toUpperCase() == 'BIKE' ? 'BIKE' : 'CAR';
+    _typeCache[vId] = cleanType;
+    if (bodyType != null && bodyType.trim().isNotEmpty) {
+      _bodyTypeCache[vId] = bodyType.trim();
+    }
+  }
+
+  static String? getType(String vehicleId) => _typeCache[vehicleId.trim()];
+  static String? getBodyType(String vehicleId) => _bodyTypeCache[vehicleId.trim()];
+}
+
 String? _nonEmpty(dynamic v) {
   final s = v?.toString().trim();
   return (s == null || s.isEmpty) ? null : s;
@@ -212,18 +230,41 @@ class Vehicle {
     if (vt == 'BIKE' || vt == 'BICYCLE' || vt == 'TWO_WHEELER' || vt == 'TWOWHEELER') {
       return true;
     }
-    if (vt == 'CAR' || vt == 'FOUR_WHEELER' || vt == 'FOURWHEELER') {
-      return false;
-    }
     final bt = bodyType.toLowerCase();
-    return bt.contains('bike') ||
+    if (bt.contains('bike') ||
         bt.contains('scooter') ||
         bt.contains('cruiser') ||
         bt.contains('motorcycle') ||
         bt.contains('scooty') ||
         bt.contains('two wheeler') ||
         bt.contains('2 wheeler') ||
-        bt.contains('ev bike');
+        bt.contains('ev bike')) {
+      return true;
+    }
+    final mm = '$make $model ${rawName ?? ""}'.toLowerCase();
+    if (mm.contains('royal enfield') ||
+        mm.contains('bullet') ||
+        mm.contains('classic 350') ||
+        mm.contains('hunter 350') ||
+        mm.contains('himalayan') ||
+        mm.contains('activa') ||
+        mm.contains('jupiter') ||
+        mm.contains('pulsar') ||
+        mm.contains('splendor') ||
+        mm.contains('yamaha mt') ||
+        mm.contains('r15') ||
+        mm.contains('ktm') ||
+        mm.contains('duke') ||
+        mm.contains('scooter') ||
+        mm.contains('motorcycle') ||
+        mm.contains('ola s1') ||
+        mm.contains('ather')) {
+      return true;
+    }
+    if (vt == 'CAR' || vt == 'FOUR_WHEELER' || vt == 'FOURWHEELER') {
+      return false;
+    }
+    return false;
   }
 
   bool get isPaused => status.toUpperCase() == 'PAUSED';
@@ -376,7 +417,36 @@ class Vehicle {
 
     final String statusStr = (json['status'] ?? 'DRAFT')?.toString().toUpperCase() ?? 'DRAFT';
     final String plateStr = (json['registration_number'] ?? json['plate'] ?? json['reg_number'] ?? '')?.toString().trim() ?? '';
-    final String bodyTypeStr = (json['body_type'] ?? json['bodyType'] ?? json['type'] ?? 'Sedan')?.toString().trim() ?? 'Sedan';
+    
+    // Check if category/type indicates a bike or cached from onboarding
+    final cachedType = VehicleTypeCache.getType(vId);
+    final cachedBody = VehicleTypeCache.getBodyType(vId);
+    final rawType = (json['vehicle_type'] ?? json['vehicleType'] ?? json['type'] ?? cachedType)?.toString().trim();
+    final rawCategory = (json['category'] ?? json['body_type'] ?? json['bodyType'] ?? cachedBody)?.toString().trim();
+    final rawIsBike = json['is_bike'] == true || json['isBike'] == true || cachedType == 'BIKE';
+    final catLower = (rawCategory ?? '').toLowerCase();
+    final typeLower = (rawType ?? '').toLowerCase();
+    final mmLower = '$make $model $rName'.toLowerCase();
+    final isTwoWheeler = rawIsBike ||
+        typeLower == 'bike' ||
+        catLower.contains('bike') ||
+        catLower.contains('scooter') ||
+        catLower.contains('cruiser') ||
+        catLower.contains('motorcycle') ||
+        catLower.contains('scooty') ||
+        catLower.contains('two wheeler') ||
+        mmLower.contains('royal enfield') ||
+        mmLower.contains('bullet') ||
+        mmLower.contains('classic 350') ||
+        mmLower.contains('activa') ||
+        mmLower.contains('jupiter') ||
+        mmLower.contains('pulsar') ||
+        mmLower.contains('splendor') ||
+        mmLower.contains('yamaha mt');
+
+    final String resolvedVehicleType = isTwoWheeler ? 'BIKE' : (rawType?.toUpperCase() == 'CAR' ? 'CAR' : (rawType ?? 'CAR'));
+    final String defaultBodyType = isTwoWheeler ? (cachedBody ?? 'Cruiser Bike') : 'Sedan';
+    final String bodyTypeStr = (json['body_type'] ?? json['bodyType'] ?? json['category'] ?? (json['type'] != 'CAR' && json['type'] != 'BIKE' ? json['type'] : null) ?? defaultBodyType)?.toString().trim() ?? defaultBodyType;
     final int yearInt = json['year'] is num
         ? (json['year'] as num).toInt()
         : (int.tryParse(json['year']?.toString() ?? '') ?? DateTime.now().year);
@@ -389,13 +459,13 @@ class Vehicle {
       year: yearInt,
       plate: plateStr,
       state: json['state']?.toString() ?? '',
-      transmission: json['transmission']?.toString() ?? 'Automatic',
+      transmission: json['transmission']?.toString() ?? (isTwoWheeler ? 'Manual' : 'Automatic'),
       bodyType: bodyTypeStr,
       batteryPercent: (dev['battery_percentage'] as num?)?.toInt() ?? (json['batteryPercent'] as num?)?.toInt(),
       status: statusStr,
       dailyRate: rate,
       hourlyRate: hRate,
-      vehicleType: (json['vehicle_type'] ?? json['vehicleType'] ?? json['category'] ?? json['type'])?.toString(),
+      vehicleType: resolvedVehicleType,
       imageUrl: img,
       photos: photoList,
       address: (json['address'] ?? loc['address'])?.toString(),
@@ -925,10 +995,15 @@ class Trip {
       startTime: DateTime.tryParse(json['start_time'] ?? '') ?? DateTime.now(),
       endTime: DateTime.tryParse(json['end_time'] ?? '') ??
           DateTime.now().add(const Duration(days: 1)),
-      splitType: json['split_type'] ?? '',
-      rentPaise: json['rent_paise'] ?? 0,
-      onlinePaidPaise: json['online_paid_paise'] ?? 0,
-      cashDuePaise: json['cash_due_paise'] ?? 0,
+      splitType: json['split_type'] ?? json['splitType'] ?? '',
+      rentPaise: json['rent_paise'] ?? json['rentPaise'] ?? json['total_amount_paise'] ?? 0,
+      onlinePaidPaise: json['online_paid_paise'] ?? json['onlinePaidPaise'] ?? json['online_charge_paise'] ?? 0,
+      cashDuePaise: json['cash_due_paise'] ??
+          json['cashDuePaise'] ??
+          json['partial_pay_at_pickup_paise'] ??
+          ((json['partial_pay_at_pickup_inr'] is num)
+              ? ((json['partial_pay_at_pickup_inr'] as num) * 100).toInt()
+              : 0),
       customer: Customer.fromJson(json['customer'] ?? {}),
     );
   }

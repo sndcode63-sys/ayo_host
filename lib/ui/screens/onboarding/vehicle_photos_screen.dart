@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
@@ -276,16 +277,31 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     );
   }
 
-  Future<void> _pickAndUploadDoc(BuildContext context, String docType) async {
+  Future<void> _pickAndUploadDoc(BuildContext context, String docType, {ImageSource source = ImageSource.gallery}) async {
     final ctrl = context.read<OnboardingController>();
     final picker = ImagePicker();
     final XFile? picked = await picker.pickImage(
-      source: ImageSource.gallery,
+      source: source,
       imageQuality: 85,
     );
     if (picked == null || !mounted) return;
 
     await ctrl.uploadDocumentFile(docType, File(picked.path));
+  }
+
+  Future<void> _pickAndUploadPdfDoc(BuildContext context, String docType) async {
+    final ctrl = context.read<OnboardingController>();
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      if (result == null || result.files.single.path == null || !mounted) return;
+
+      await ctrl.uploadDocumentFile(docType, File(result.files.single.path!));
+    } catch (e) {
+      ToastService.showError('File selection failed: $e');
+    }
   }
 
   void _confirmDeletePhoto(BuildContext context, String slotName, Future<void> Function() onConfirm) {
@@ -377,13 +393,13 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                 child: ListTile(
                   leading: const CircleAvatar(
                     backgroundColor: AppColors.primarySoft,
-                    child: Icon(Icons.photo_library_rounded, color: AppColors.primary),
+                    child: Icon(Icons.camera_alt_rounded, color: AppColors.primary),
                   ),
-                  title: const Text('Choose Photo from Gallery'),
-                  subtitle: const Text('Upload RC, Insurance, or PUC document'),
+                  title: const Text('Take Photo with Camera'),
+                  subtitle: const Text('Capture photo using phone camera'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _pickAndUploadDoc(context, docType);
+                    _pickAndUploadDoc(context, docType, source: ImageSource.camera);
                   },
                 ),
               ),
@@ -393,13 +409,29 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                 child: ListTile(
                   leading: const CircleAvatar(
                     backgroundColor: AppColors.primarySoft,
-                    child: Icon(Icons.link_rounded, color: AppColors.primary),
+                    child: Icon(Icons.photo_library_rounded, color: AppColors.primary),
                   ),
-                  title: const Text('Paste Direct Image URL'),
-                  subtitle: const Text('Enter GCS / HTTPS URL'),
+                  title: const Text('Choose Photo from Gallery'),
+                  subtitle: const Text('Upload RC, Insurance, or PUC document'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _showDocUrlInputDialog(context, docType);
+                    _pickAndUploadDoc(context, docType, source: ImageSource.gallery);
+                  },
+                ),
+              ),
+              const Divider(),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.primarySoft,
+                    child: Icon(Icons.picture_as_pdf_rounded, color: AppColors.primary),
+                  ),
+                  title: const Text('Upload PDF File'),
+                  subtitle: const Text('Select PDF or document file from device'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickAndUploadPdfDoc(context, docType);
                   },
                 ),
               ),
@@ -410,52 +442,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
     );
   }
 
-  void _showDocUrlInputDialog(BuildContext context, String docType) {
-    final urlController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Add $docType URL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Enter direct URL for $docType certificate:', style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 10),
-            AppTextField(
-              hint: 'https://storage.googleapis.com/ayo-rentals/.../doc.pdf',
-              controller: urlController,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () {
-              final url = urlController.text.trim();
-              if (url.isNotEmpty) {
-                final ctrl = context.read<OnboardingController>();
-                ctrl.saveUploadedDocUrl(docType, url);
-                if (ctrl.createdVehicleId.isNotEmpty) {
-                  ctrl.confirmDocument(
-                    vehicleId: ctrl.createdVehicleId,
-                    type: docType,
-                    url: url,
-                    fileName: '${docType.toLowerCase()}_doc.jpg',
-                  );
-                }
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save Document', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
+
 
   Future<void> _handleListingSubmission() async {
     final ctrl = context.read<OnboardingController>();
@@ -973,7 +960,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
             const SizedBox(height: 22),
             SectionHeader(
               title: '2. Vehicle Documents Verification',
-              trailing: '${ob.uploadedDocUrls.length} / 4 Uploaded',
+              trailing: '${ob.uploadedVehicleDocsCount} / 3 Uploaded',
             ),
             const SizedBox(height: 4),
             Text('Upload required legal documents for compliance verification.',
@@ -992,7 +979,7 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                   ),
                 ),
               ),
-            for (final docType in ['RC', 'DL', 'INSURANCE', 'POLLUTION'])
+            for (final docType in ['RC', 'INSURANCE', 'POLLUTION'])
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: AppCard(
@@ -1002,11 +989,9 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                       Icon(
                         docType == 'RC'
                             ? Icons.badge_outlined
-                            : docType == 'DL'
-                                ? Icons.credit_card_rounded
-                                : docType == 'INSURANCE'
-                                    ? Icons.shield_outlined
-                                    : Icons.cloud_outlined,
+                            : docType == 'INSURANCE'
+                                ? Icons.shield_outlined
+                                : Icons.cloud_outlined,
                         color: ob.uploadedDocUrls.containsKey(docType)
                             ? AppColors.success
                             : AppColors.primary,
@@ -1020,11 +1005,9 @@ class _VehiclePhotosScreenState extends State<VehiclePhotosScreen> {
                             Text(
                               docType == 'RC'
                                   ? 'Registration Certificate (RC)'
-                                  : docType == 'DL'
-                                      ? 'Commercial Driving License'
-                                      : docType == 'INSURANCE'
-                                          ? 'Commercial Vehicle Insurance'
-                                          : 'Pollution Under Control (PUC)',
+                                  : docType == 'INSURANCE'
+                                      ? 'Commercial Vehicle Insurance'
+                                      : 'Pollution Under Control (PUC)',
                               style: AppText.sectionTitle.copyWith(fontSize: 12),
                             ),
                             Text(

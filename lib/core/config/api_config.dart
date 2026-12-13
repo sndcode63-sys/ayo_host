@@ -14,7 +14,6 @@ class ApiConfig {
 
   // Authentication Endpoints
   static const String authExchange = '/auth/exchange';
-  static const String authQuickLogin = '/auth/quick-login';
   static const String authMe = '/auth/me';
   static const String authSendOtp = '/auth/send-otp';
   static const String authVerifyOtp = '/auth/verify-otp';

@@ -47,10 +47,6 @@ class AuthRepository {
     );
   }
 
-  Future<AuthResponse> quickLoginHost() async {
-    return await AuthService.quickLogin(role: 'HOST');
-  }
-
   Future<User?> getAuthMe() async {
     return await AuthService.getAuthMe();
   }

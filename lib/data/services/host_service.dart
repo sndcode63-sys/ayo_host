@@ -12,6 +12,10 @@ import 'trips_service.dart';
 class HostService {
   HostService._();
 
+  static final Map<String, Vehicle> _hydratedVehicleCache = {};
+
+  static void clearVehicleCache() => _hydratedVehicleCache.clear();
+
   static String _getContentType(String path) {
     final ext = path.toLowerCase().split('.').last;
     switch (ext) {
@@ -516,7 +520,11 @@ class HostService {
   /// IMPORTANT: this THROWS when no source could be reached, so callers can keep the
   /// previously loaded list instead of wiping the UI with an empty list.
   static Future<List<Vehicle>> getMyVehicles({String? status}) async {
-    final query = (status == null || status == 'all') ? null : {'status': status};
+    final query = <String, dynamic>{
+      if (status != null && status != 'all') 'status': status,
+      'vehicle_type': 'ALL',
+      'type': 'ALL',
+    };
     final vehicleMap = <String, Map<String, dynamic>>{};
     var anySourceSucceeded = false;
     Object? lastError;
@@ -554,9 +562,14 @@ class HostService {
     }
 
     // my-cars gives live IoT data. Never let it overwrite good values with nulls / empty
-    // lists, and never let it overwrite lifecycle status (DRAFT / PENDING_REVIEW / REJECTED).
+    // lists, never let it overwrite lifecycle status (DRAFT / PENDING_REVIEW / REJECTED),
+    // and never let it downgrade a bike to a car.
     void mergeLive(Map<String, dynamic> base, Map<String, dynamic> extra) {
       const operational = {'ACTIVE', 'ON_TRIP', 'PAUSED'};
+      final baseIsBike = base['vehicle_type']?.toString().toUpperCase() == 'BIKE' ||
+          base['type']?.toString().toUpperCase() == 'BIKE' ||
+          base['is_bike'] == true;
+
       extra.forEach((k, v) {
         if (v == null) return;
         if (k == 'id') return;
@@ -569,36 +582,55 @@ class HostService {
           }
           return;
         }
+        if (baseIsBike && (k == 'vehicle_type' || k == 'type' || k == 'category')) {
+          return;
+        }
         if (v is List && v.isEmpty && base[k] is List && (base[k] as List).isNotEmpty) return;
         base[k] = v;
       });
     }
 
-    // 1) Full inventory from /vehicles/mine (ALL: DRAFT, PENDING_REVIEW, ACTIVE ...)
-    try {
-      final resMine =
-          await ApiClient.instance.get(ApiConfig.vehiclesMine, queryParameters: query);
-      LoggerService.info('Raw GET /vehicles/mine response: $resMine');
-      addAllToMap(listFrom(resMine));
+    // 1) & 2) Fetch /vehicles/mine and /vehicles/host/my-cars IN PARALLEL for fast load
+    Map<String, dynamic>? mineRes;
+    Map<String, dynamic>? myCarsRes;
+
+    await Future.wait([
+      () async {
+        try {
+          mineRes = await ApiClient.instance
+              .get(ApiConfig.vehiclesMine, queryParameters: query)
+              .timeout(const Duration(seconds: 8));
+        } catch (e) {
+          lastError = e;
+          LoggerService.info('/vehicles/mine failed: $e, trying /vehicles/my fallback');
+          try {
+            mineRes = await ApiClient.instance
+                .get(ApiConfig.vehiclesMy, queryParameters: query)
+                .timeout(const Duration(seconds: 8));
+          } catch (e2) {
+            lastError = e2;
+          }
+        }
+      }(),
+      () async {
+        try {
+          myCarsRes = await ApiClient.instance
+              .get(ApiConfig.vehiclesHostMyCars)
+              .timeout(const Duration(seconds: 8));
+        } catch (e) {
+          lastError ??= e;
+          LoggerService.info('my-cars route enrich failed: $e');
+        }
+      }(),
+    ]);
+
+    if (mineRes != null) {
+      addAllToMap(listFrom(mineRes));
       anySourceSucceeded = true;
-    } catch (e) {
-      lastError = e;
-      LoggerService.info('/vehicles/mine failed: $e, trying /vehicles/my fallback');
-      try {
-        final resMy =
-            await ApiClient.instance.get(ApiConfig.vehiclesMy, queryParameters: query);
-        addAllToMap(listFrom(resMy));
-        anySourceSucceeded = true;
-      } catch (e2) {
-        lastError = e2;
-      }
     }
 
-    // 2) Enrich with IoT / primary car data from /vehicles/host/my-cars
-    try {
-      final res = await ApiClient.instance.get(ApiConfig.vehiclesHostMyCars);
-      LoggerService.info('Raw GET /vehicles/host/my-cars response: $res');
-      final raw = (res['data'] is Map ? res['data'] : res) as Map;
+    if (myCarsRes != null) {
+      final raw = (myCarsRes!['data'] is Map ? myCarsRes!['data'] : myCarsRes!) as Map;
       final myCarsList = <Map<String, dynamic>>[];
       if (raw['primary_car'] is Map) {
         myCarsList.add(Map<String, dynamic>.from(raw['primary_car'] as Map));
@@ -617,9 +649,6 @@ class HostService {
         }
       }
       anySourceSucceeded = true;
-    } catch (e) {
-      lastError ??= e;
-      LoggerService.info('my-cars route enrich failed: $e');
     }
 
     if (!anySourceSucceeded) {
@@ -627,37 +656,90 @@ class HostService {
       throw lastError ?? Exception('Could not load vehicles');
     }
 
-    // 3) Hydrate photos / hourly rate from /vehicles/:id. Bounded to 5s overall so a slow
-    //    detail call can never block (or blank) the whole fleet list.
+    // 3) Hydrate photos / hourly rate / vehicle_type from /vehicles/:id only when missing & not cached.
+    // Bounded to 2.5s so slow detail calls never stall Dashboard or Fleet load.
     try {
       await Future.wait<void>(vehicleMap.keys.map<Future<void>>((id) async {
         try {
           final existing = vehicleMap[id]!;
+          final cachedDetail = _hydratedVehicleCache[id];
+          if (cachedDetail != null) {
+            if (cachedDetail.photos.isNotEmpty &&
+                (existing['photos'] is! List || (existing['photos'] as List).isEmpty)) {
+              existing['photos'] = cachedDetail.photos;
+            }
+            if (cachedDetail.hourlyRate > 0 && existing['hourly_rate_inr'] == null) {
+              existing['hourly_rate_inr'] = cachedDetail.hourlyRate;
+            }
+            if (cachedDetail.vehicleType != null && existing['vehicle_type'] == null) {
+              existing['vehicle_type'] = cachedDetail.vehicleType;
+              existing['type'] = cachedDetail.vehicleType;
+            }
+            if (cachedDetail.isBike) {
+              existing['is_bike'] = true;
+              existing['vehicle_type'] = 'BIKE';
+              existing['type'] = 'BIKE';
+            }
+            return;
+          }
+
           final existingPhotos = existing['photos'];
           final hasPhotos = (existingPhotos is List && existingPhotos.isNotEmpty) ||
               existing['cover_photo_url'] != null ||
               existing['photo_categories'] is Map;
           final hasHourly =
               existing['hourly_rate'] != null || existing['hourly_rate_inr'] != null;
-          if (!hasPhotos || !hasHourly) {
-            final detailed = await getVehicleById(id);
+          final hasType = existing['vehicle_type'] != null ||
+              existing['type'] != null ||
+              VehicleTypeCache.getType(id) != null;
+
+          if (!hasPhotos || !hasHourly || !hasType) {
+            final detailed = await getVehicleById(id).timeout(const Duration(seconds: 2));
             if (detailed != null) {
+              _hydratedVehicleCache[id] = detailed;
               if (detailed.photos.isNotEmpty && !hasPhotos) {
                 existing['photos'] = detailed.photos;
               }
               if (detailed.hourlyRate > 0) {
-                // detailed.hourlyRate is already in INR -> use the *_inr key
-                // (the plain `hourly_rate` key is parsed as paise and would show ₹1.5)
                 existing['hourly_rate_inr'] = detailed.hourlyRate;
               }
               if (detailed.imageUrl != null && existing['cover_photo_url'] == null) {
                 existing['cover_photo_url'] = detailed.imageUrl;
               }
+              if (detailed.vehicleType != null && detailed.vehicleType!.isNotEmpty) {
+                existing['vehicle_type'] = detailed.vehicleType;
+                existing['type'] = detailed.vehicleType;
+              }
+              if (detailed.bodyType.isNotEmpty) {
+                existing['body_type'] = detailed.bodyType;
+                existing['category'] = detailed.bodyType;
+              }
+              if (detailed.isBike) {
+                existing['is_bike'] = true;
+                existing['vehicle_type'] = 'BIKE';
+                existing['type'] = 'BIKE';
+                VehicleTypeCache.set(id, type: 'BIKE', bodyType: detailed.bodyType);
+              }
             }
           }
         } catch (_) {}
-      })).timeout(const Duration(seconds: 5), onTimeout: () => <void>[]);
+      })).timeout(const Duration(milliseconds: 2500), onTimeout: () => <void>[]);
     } catch (_) {}
+
+    // Apply cached types if known from onboarding
+    for (final id in vehicleMap.keys) {
+      final cType = VehicleTypeCache.getType(id);
+      final cBody = VehicleTypeCache.getBodyType(id);
+      if (cType != null) {
+        vehicleMap[id]!['vehicle_type'] = cType;
+        vehicleMap[id]!['type'] = cType;
+        if (cType == 'BIKE') vehicleMap[id]!['is_bike'] = true;
+      }
+      if (cBody != null) {
+        vehicleMap[id]!['body_type'] = cBody;
+        vehicleMap[id]!['category'] = cBody;
+      }
+    }
 
     // 4) Parse each vehicle on its own: ONE bad record must not hide all the others.
     final list = <Vehicle>[];
